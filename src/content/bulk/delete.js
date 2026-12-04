@@ -289,7 +289,19 @@
             emit({ type: 'skip', id: info.id, reason: post && post.takenAt ? 'outside dates' : 'date unknown' });
             continue;
           }
-          return { el: art, info, id: info.id, post, run: () => action.run(art, info) };
+          if (opts.only && !opts.only.has(info.id)) continue;
+          const img = art.querySelector('img[src*="pbs.twimg.com/media"], img[src*="_video_thumb"], video[poster]');
+          const textEl = [...art.querySelectorAll('[lang]')].find((n) => n.closest('article') === art);
+          return {
+            el: art,
+            info,
+            id: info.id,
+            post,
+            thumb: img ? img.poster || img.src : '',
+            text: textEl ? A.textOf(textEl).slice(0, 90) : '',
+            url: info.author && info.id ? `https://x.com/${info.author}/status/${info.id}` : '',
+            run: () => action.run(art, info),
+          };
         }
         return null;
       }
@@ -311,7 +323,9 @@
             emit({ type: 'skip', id: m[1], reason: post && post.takenAt ? 'outside dates' : 'date unknown' });
             continue;
           }
-          return { el: link, id: m[1], post, run: () => IG_ACTIONS.posts.run(link, m[1]) };
+          if (opts.only && !opts.only.has(m[1])) continue;
+          const img = link.querySelector('img');
+          return { el: link, id: m[1], post, thumb: img ? img.currentSrc || img.src : '', text: (img && img.alt) || '', url: `https://www.instagram.com/p/${m[1]}/`, run: () => IG_ACTIONS.posts.run(link, m[1]) };
         }
         return null;
       }
@@ -320,6 +334,7 @@
         const id = m ? m[1] : null;
         if (!id || tried.has(id)) return null;
         tried.add(id);
+        if (opts.only && !opts.only.has(id)) return null;
         const post = store.get('instagram', id);
         if (!inDateRange(post, opts)) {
           emit({ type: 'skip', id, reason: 'outside dates' });
@@ -356,22 +371,22 @@
       idle = 0;
       if (t.el) t.el.scrollIntoView({ block: 'center' });
       if (opts.dryRun) {
-        mark(t.el, '#f5a623');
         done++;
-        emit({ type: 'item', id: t.id, dryRun: true, done });
+        emit({ type: 'item', id: t.id, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url });
         await A.sleep(60);
         continue;
       }
       try {
+        emit({ type: 'working', id: t.id, thumb: t.thumb, text: t.text });
         await saveFirst(t.post);
         await t.run();
         done++;
         since++;
-        emit({ type: 'item', id: t.id, done });
+        emit({ type: 'item', id: t.id, done, thumb: t.thumb, text: t.text });
       } catch (err) {
         A.pressEscape();
         errorsInRow++;
-        emit({ type: 'error', id: t.id, message: err.message || String(err) });
+        emit({ type: 'error', id: t.id, message: err.message || String(err), thumb: t.thumb, text: t.text, url: t.url });
         // Several failures in a row mean the site changed or is slowing us down: stop safely.
         if (errorsInRow >= 3) {
           emit({ type: 'stopped', reason: 'Stopped after 3 failures in a row. Try again later.' });
