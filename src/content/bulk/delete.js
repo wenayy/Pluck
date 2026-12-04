@@ -204,6 +204,7 @@
   /** Where each mode must run, so the right items are on screen. */
   function requiredPage(site, mode, me) {
     if (site === 'x') {
+      if (mode === 'timeline') return { path: `/${me}/with_replies`, label: 'your Replies tab' };
       if (mode === 'posts') return { path: `/${me}/with_replies`, label: 'your Replies tab (it lists posts and replies)' };
       if (mode === 'reposts') return { path: `/${me}`, label: 'your profile' };
       if (mode === 'likes') return { path: '/i/history/likes', label: 'your Likes' };
@@ -219,6 +220,26 @@
     if (!req) return false;
     const p = location.pathname.replace(/\/+$/, '').toLowerCase();
     return p === req.path.replace(/\/+$/, '').toLowerCase() || (req.path.startsWith('/stories/') && p.startsWith(req.path.replace(/\/+$/, '').toLowerCase()));
+  }
+
+  /**
+   * Move to another page of the site without reloading it (so the running
+   * tool and its panel stay alive). Uses the site's own link when there is
+   * one, otherwise the browser history API that single-page apps listen to.
+   */
+  async function goTo(path) {
+    if (onRequiredPage({ path })) return true;
+    const link = document.querySelector(`a[href="${path}"], a[href="${path}/"]`);
+    if (link) link.click();
+    else {
+      history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    }
+    const ok = await A.waitFor(() => onRequiredPage({ path }), { timeout: 6000 });
+    if (!ok) return false;
+    await A.waitFor(() => xArticles().length > 0, { timeout: 8000 });
+    await A.sleep(600);
+    return true;
   }
 
   function mark(el, color) {
@@ -267,7 +288,62 @@
     };
 
     /** The next item on screen that should be handled, or null. */
+    // X timeline: posts, replies and reposts in one pass, as chosen.
+    const kinds = new Set(opts.kinds || []);
+    const isReply = (art, info) => {
+      const m = info.id && store.getMeta('x', info.id);
+      if (m) return m.reply;
+      return /^replying to\b/im.test(A.textOf(art));
+    };
+    const timelineTarget = () => {
+      for (const art of xArticles()) {
+        const info = xInfo(art);
+        const key = info.id || art;
+        if (tried.has(key)) continue;
+        let kind = null;
+        let action = null;
+        if (info.author && info.author.toLowerCase() === me.toLowerCase() && info.more) {
+          kind = isReply(art, info) ? 'replies' : 'posts';
+          action = X_ACTIONS.posts;
+        } else if (info.reposted && info.repost) {
+          kind = 'reposts';
+          action = X_ACTIONS.reposts;
+        }
+        if (!kind || !kinds.has(kind)) continue;
+        tried.add(key);
+        if (kind === 'posts' && info.pinned && opts.keepPinned !== false) {
+          emit({ type: 'skip', id: info.id, reason: 'pinned' });
+          continue;
+        }
+        if (info.id && keep.has(info.id)) {
+          emit({ type: 'skip', id: info.id, reason: 'in keep list' });
+          continue;
+        }
+        const post = info.id ? store.get('x', info.id) : null;
+        const when = post && post.takenAt ? post : info.id ? store.getMeta('x', info.id) : null;
+        if (!inDateRange(when, opts)) {
+          emit({ type: 'skip', id: info.id, reason: when && when.takenAt ? 'outside dates' : 'date unknown' });
+          continue;
+        }
+        if (opts.only && !opts.only.has(info.id)) continue;
+        const img = art.querySelector('img[src*="pbs.twimg.com/media"], img[src*="_video_thumb"], video[poster]');
+        const textEl = [...art.querySelectorAll('[lang]')].find((n) => n.closest('article') === art);
+        return {
+          el: art,
+          kind,
+          id: info.id,
+          post,
+          thumb: img ? img.poster || img.src : '',
+          text: textEl ? A.textOf(textEl).slice(0, 90) : '',
+          url: info.id ? `https://x.com/${kind === 'reposts' ? info.author : me}/status/${info.id}` : '',
+          run: () => action.run(art, info),
+        };
+      }
+      return null;
+    };
+
     const nextTarget = () => {
+      if (site === 'x' && opts.mode === 'timeline') return timelineTarget();
       if (site === 'x') {
         const action = X_ACTIONS[opts.mode];
         for (const art of xArticles()) {
@@ -285,8 +361,9 @@
             continue;
           }
           const post = info.id ? store.get('x', info.id) : null;
-          if (!inDateRange(post, opts)) {
-            emit({ type: 'skip', id: info.id, reason: post && post.takenAt ? 'outside dates' : 'date unknown' });
+          const when = post && post.takenAt ? post : info.id ? store.getMeta('x', info.id) : null;
+          if (!inDateRange(when, opts)) {
+            emit({ type: 'skip', id: info.id, reason: when && when.takenAt ? 'outside dates' : 'date unknown' });
             continue;
           }
           if (opts.only && !opts.only.has(info.id)) continue;
@@ -372,7 +449,7 @@
       if (t.el) t.el.scrollIntoView({ block: 'center' });
       if (opts.dryRun) {
         done++;
-        emit({ type: 'item', id: t.id, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url });
+        emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url });
         await A.sleep(60);
         continue;
       }
@@ -382,7 +459,7 @@
         await t.run();
         done++;
         since++;
-        emit({ type: 'item', id: t.id, done, thumb: t.thumb, text: t.text });
+        emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, done, thumb: t.thumb, text: t.text });
       } catch (err) {
         A.pressEscape();
         errorsInRow++;
@@ -418,5 +495,5 @@
   }
 
   Pluck.bulk = Pluck.bulk || {};
-  Pluck.bulk.remove = { run, requiredPage, onRequiredPage, xMe, igMe, parseKeepList, inDateRange, SPEEDS };
+  Pluck.bulk.remove = { run, goTo, requiredPage, onRequiredPage, xMe, igMe, parseKeepList, inDateRange, SPEEDS };
 })(globalThis);

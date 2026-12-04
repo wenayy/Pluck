@@ -119,10 +119,19 @@
     return out;
   }
 
+  // Light facts about items without media (X tweets): id -> { reply, takenAt, author }.
+  const meta = new Map();
+  function setMeta(site, m) {
+    if (!m || !m.id) return;
+    if (meta.size > 20000) meta.clear();
+    meta.set(keyOf(site, m.id), m);
+  }
+  const getMeta = (site, id) => meta.get(keyOf(site, id)) || null;
+
   function onAdd(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
   }
 
-  Pluck.store = { add, get, findByUrl, all, onAdd, addReel, getReels, size: () => byId.size };
+  Pluck.store = { add, get, findByUrl, all, onAdd, addReel, getReels, setMeta, getMeta, size: () => byId.size };
 })(globalThis);

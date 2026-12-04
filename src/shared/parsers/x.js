@@ -131,6 +131,28 @@
     return posts;
   }
 
+  /**
+   * Light facts about every tweet in a payload (with or without media):
+   * whether it is a reply, when it was posted, who wrote it.
+   * The delete tool needs these to tell posts from replies and to apply dates.
+   */
+  function extractTweetMeta(json) {
+    const out = [];
+    U.walk(json, (o) => {
+      const t = o.__typename === 'TweetWithVisibilityResults' && o.tweet ? o.tweet : o;
+      const legacy = t.legacy;
+      if (!legacy || !(t.rest_id || legacy.id_str) || !('full_text' in legacy || 'created_at' in legacy)) return false;
+      out.push({
+        id: String(t.rest_id || legacy.id_str),
+        reply: !!legacy.in_reply_to_status_id_str,
+        takenAt: legacy.created_at ? Date.parse(legacy.created_at) : null,
+        author: screenNameOf(t),
+      });
+      return false;
+    });
+    return out;
+  }
+
   /** Token the syndication endpoint expects (same formula as the official embed widget). */
   function syndicationToken(id) {
     return ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
@@ -138,6 +160,6 @@
 
   const MARKERS = ['extended_entities', 'mediaDetails', 'video_info', 'media_url_https'];
 
-  Pluck.x = { extractPosts, originalPhotoUrl, bestVariant, syndicationToken, postFromSyndication, MARKERS };
+  Pluck.x = { extractPosts, extractTweetMeta, originalPhotoUrl, bestVariant, syndicationToken, postFromSyndication, MARKERS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Pluck.x;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

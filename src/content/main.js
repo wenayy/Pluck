@@ -46,6 +46,7 @@
   function ingest(json, source) {
     let n = 0;
     for (const p of adapter.parse(json, source)) if (store.add(p)) n++;
+    if (adapter.parseMeta) for (const m of adapter.parseMeta(json)) store.setMeta(adapter.name, m);
     if (adapter.parseReels) {
       for (const r of adapter.parseReels(json)) {
         store.addReel(adapter.name, r);

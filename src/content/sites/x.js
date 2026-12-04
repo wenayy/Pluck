@@ -117,6 +117,7 @@
     // can be matched to its data through its poster image.
     keyFor: (el) => (el.tagName === 'VIDEO' ? el.poster : el.src),
     parse: (json, source) => Pluck.x.extractPosts(json, source),
+    parseMeta: (json) => Pluck.x.extractTweetMeta(json),
     _test: { STATUS_RE },
   };
 })(globalThis);
