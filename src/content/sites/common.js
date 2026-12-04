@@ -60,25 +60,63 @@
     return cands.find((u) => u && /^https:/.test(u) && !/\.m3u8|\.mpd/.test(u)) || null;
   }
 
-  /** Media element (<img>/<video>) shown at a screen point, looking through overlay layers. */
+  /** Does this element paint a solid background (so it hides whatever is under it)? */
+  function isOpaque(el) {
+    if (el === document.body || el === document.documentElement) return false;
+    const cs = getComputedStyle(el);
+    if (cs.backgroundImage && cs.backgroundImage !== 'none' && !/gradient/.test(cs.backgroundImage)) return true;
+    const m = cs.backgroundColor.match(/rgba?\(([^)]+)\)/);
+    if (!m) return false;
+    const parts = m[1].split(/[,\s/]+/).filter(Boolean);
+    const alpha = parts.length > 3 ? parseFloat(parts[3]) : 1;
+    return alpha >= 0.6 && Number(cs.opacity) >= 0.6;
+  }
+
+  /** The open post/viewer window, if the site shows one (media outside it is behind it). */
+  function openDialog() {
+    const list = document.querySelectorAll('[role="dialog"], [aria-modal="true"]');
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i];
+      const r = d.getBoundingClientRect();
+      if (r.width > 200 && r.height > 200 && d.querySelector('img, video')) return d;
+    }
+    return null;
+  }
+
+  /**
+   * The photo or video the user actually sees at a screen point.
+   * Elements are checked from the top layer down; the search stops at the
+   * first solid layer (a comments panel, a modal backdrop...), so media that
+   * is covered, e.g. the grid behind an open post, is never picked.
+   */
   function mediaAtPoint(x, y) {
     const stack = document.elementsFromPoint(x, y);
+    const dialog = openDialog();
+    const visible = [];
     for (const el of stack) {
-      if (el.tagName === 'VIDEO') return el;
+      if (el.tagName === 'PLUCK-UI' || el.tagName === 'PLUCK-PANEL') return null;
+      visible.push(el);
+      if (el.tagName === 'VIDEO') break;
       if (el.tagName === 'IMG') {
         const r = el.getBoundingClientRect();
-        if (r.width >= 120 && r.height >= 120) return el;
+        if (r.width >= 120 && r.height >= 120) break;
       }
-      if (el.tagName === 'PLUCK-UI') return null;
+      if (isOpaque(el)) break;
     }
-    // Some players put the <video> inside a sibling layer: look in the
-    // nearest few containers under the pointer.
-    for (const el of stack.slice(0, 6)) {
+    const inDialog = (el) => !dialog || dialog.contains(el);
+    const last = visible[visible.length - 1];
+    if (last && (last.tagName === 'VIDEO' || last.tagName === 'IMG') && inDialog(last)) {
+      if (last.tagName === 'VIDEO') return last;
+      const r = last.getBoundingClientRect();
+      if (r.width >= 120 && r.height >= 120) return last;
+    }
+    // Some players put the <video> in a sibling layer under a transparent
+    // overlay: look inside the visible layers only.
+    for (const el of visible.slice(0, 6)) {
       const v = el.querySelector && el.querySelector('video');
-      if (v) {
-        const r = v.getBoundingClientRect();
-        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
-      }
+      if (!v || !inDialog(v)) continue;
+      const r = v.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
     }
     return null;
   }

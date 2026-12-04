@@ -215,9 +215,13 @@
     if (ui.containsPoint(x, y)) return;
     const el = C.mediaAtPoint(x, y);
     if (!el || !adapter.accepts(el)) {
+      // Keep the button while the pointer is on the media's own controls
+      // (same post), but never for media hidden behind something else.
       if (current && current.el.isConnected) {
         const r = current.el.getBoundingClientRect();
-        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return;
+        const top = document.elementFromPoint(x, y);
+        const box = current.el.closest('article, [role="dialog"], [role="listitem"]');
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && top && box && box.contains(top)) return;
       }
       current = null;
       pending = null;
