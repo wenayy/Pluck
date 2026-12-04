@@ -8,72 +8,97 @@
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
-    <div class="wrap">
-      <header class="top">
-        <img src="../../icons/icon48.png" alt="" width="36" height="36" />
-        <div>
-          <h1>Pluck</h1>
-          <p class="muted">One-click saving for Instagram, Threads, X and LinkedIn.</p>
+    <div class="layout">
+      <aside class="side">
+        <div class="brand">
+          <img src="../../icons/icon48.png" alt="" width="32" height="32" />
+          <div><strong>Pluck</strong><span class="muted" id="ver"></span></div>
         </div>
-      </header>
+        <nav aria-label="Settings sections">
+          <a href="#general" class="active">General</a>
+          <a href="#names">File names</a>
+          <a href="#history-sec">Downloads</a>
+          <a href="#cleanup">Clean-up log</a>
+          <a href="#privacy">Privacy</a>
+        </nav>
+        <a class="help" href="../welcome/welcome.html">How to use Pluck →</a>
+      </aside>
 
-      <section class="card" aria-labelledby="h-how">
-        <h2 id="h-how">How to use</h2>
-        <ol class="steps">
-          <li>Hover any photo or video. A <strong>download button</strong> appears on its top-right corner.</li>
-          <li>Click it to save the item. Use the <strong>▾</strong> next to it for every item of a carousel, or to copy the file link.</li>
-          <li>Keyboard: <kbd>Alt</kbd><kbd>Shift</kbd><kbd>D</kbd> saves what is under the pointer (or the open post or story), <kbd>Alt</kbd><kbd>Shift</kbd><kbd>A</kbd> saves the whole post, <kbd>Alt</kbd><kbd>Shift</kbd><kbd>B</kbd> opens the bulk tools.</li>
-          <li>Bulk tools (from the toolbar button): download a whole profile, story or highlight, or delete your own posts, replies, reposts and likes.</li>
-        </ol>
-        <p><a href="#" id="shortcuts">Change keyboard shortcuts</a></p>
-      </section>
+      <main class="main">
+        <section class="stats" aria-label="Totals">
+          <div class="stat"><b id="sFiles">0</b><span>files saved</span></div>
+          <div class="stat"><b id="sVideos">0</b><span>videos</span></div>
+          <div class="stat"><b id="sPhotos">0</b><span>photos</span></div>
+          <div class="stat"><b id="sSize">0 MB</b><span>on your disk</span></div>
+        </section>
 
-      <section class="card" aria-labelledby="h-general">
-        <h2 id="h-general">General</h2>
-        <label class="line"><input type="checkbox" id="enabled" /> Pluck is on</label>
-        <label class="line"><input type="checkbox" id="showButton" /> Show the download button on hover</label>
-        <label class="line"><input type="checkbox" id="saveAs" /> Ask where to save each single file</label>
-        <p class="muted hint">If a Save dialog opens even with this off, Chrome's own setting is on: <a href="#" id="chromeDl">chrome://settings/downloads</a> → "Ask where to save each file before downloading".</p>
-        <fieldset class="sites">
-          <legend>Sites</legend>
-          <label><input type="checkbox" data-site="instagram" /> Instagram</label>
-          <label><input type="checkbox" data-site="threads" /> Threads</label>
-          <label><input type="checkbox" data-site="x" /> X</label>
-          <label><input type="checkbox" data-site="linkedin" /> LinkedIn</label>
-        </fieldset>
-      </section>
+        <section class="card" id="general">
+          <h2>General</h2>
+          <div class="setting">
+            <div><strong>Pluck is on</strong><p>Turn off to hide every Pluck button.</p></div>
+            <label class="switch"><input type="checkbox" id="enabled" /><span class="track"></span><span class="sr">Pluck is on</span></label>
+          </div>
+          <div class="setting">
+            <div><strong>Download button on hover</strong><p>Show the button in the corner of photos and videos.</p></div>
+            <label class="switch"><input type="checkbox" id="showButton" /><span class="track"></span><span class="sr">Download button on hover</span></label>
+          </div>
+          <div class="setting">
+            <div>
+              <strong>Ask where to save</strong>
+              <p>Choose a folder for each single file. If a Save window opens anyway, Chrome's own setting is on: <a href="#" id="chromeDl">open Chrome's download settings</a>.</p>
+            </div>
+            <label class="switch"><input type="checkbox" id="saveAs" /><span class="track"></span><span class="sr">Ask where to save</span></label>
+          </div>
+          <div class="setting column">
+            <div><strong>Works on</strong><p>Switch Pluck off for a single site.</p></div>
+            <div class="site-toggles">
+              <label><input type="checkbox" data-site="instagram" /><span><i class="mark ig">IG</i>Instagram</span></label>
+              <label><input type="checkbox" data-site="threads" /><span><i class="mark th">@</i>Threads</span></label>
+              <label><input type="checkbox" data-site="x" /><span><i class="mark x">X</i>X</span></label>
+              <label><input type="checkbox" data-site="linkedin" /><span><i class="mark li">in</i>LinkedIn</span></label>
+            </div>
+          </div>
+          <div class="setting">
+            <div><strong>Keyboard shortcuts</strong><p><kbd>Alt</kbd><kbd>Shift</kbd><kbd>D</kbd> save · <kbd>Alt</kbd><kbd>Shift</kbd><kbd>A</kbd> whole post · <kbd>Alt</kbd><kbd>Shift</kbd><kbd>B</kbd> bulk download</p></div>
+            <a href="#" id="shortcuts" class="btn">Change</a>
+          </div>
+        </section>
 
-      <section class="card" aria-labelledby="h-names">
-        <h2 id="h-names">File names</h2>
-        <label for="template" class="block">Pattern (folders allowed, inside your Downloads folder)</label>
-        <input type="text" id="template" spellcheck="false" autocomplete="off" />
-        <div class="chips" id="chips" aria-label="Insert a field"></div>
-        <p class="muted">Example: <code id="preview"></code></p>
-        <div class="row"><button class="btn" id="resetTemplate" type="button">Reset</button><span id="saved" class="ok" hidden>Saved</span></div>
-      </section>
+        <section class="card" id="names">
+          <h2>File names</h2>
+          <p class="muted">Where files go inside your Downloads folder. Use <code>/</code> to make folders.</p>
+          <input type="text" id="template" spellcheck="false" autocomplete="off" aria-label="File name pattern" />
+          <div class="chips" id="chips" aria-label="Insert a field"></div>
+          <div class="preview"><span class="muted">Example</span><code id="preview"></code></div>
+          <div class="row"><button class="btn" id="resetTemplate" type="button">Reset to default</button><span id="saved" class="ok" hidden>Saved ✓</span></div>
+        </section>
 
-      <section class="card" aria-labelledby="h-history">
-        <div class="head">
-          <h2 id="h-history">Download history</h2>
-          <button class="btn" id="clearHistory" type="button">Clear</button>
-        </div>
-        <ul id="history" class="history"></ul>
-        <p id="historyEmpty" class="muted" hidden>Nothing downloaded yet.</p>
-      </section>
+        <section class="card" id="history-sec">
+          <div class="head">
+            <h2>Downloads</h2>
+            <div class="row">
+              <input type="search" id="hSearch" placeholder="Search name or site" aria-label="Search downloads" />
+              <button class="btn" id="clearHistory" type="button">Clear list</button>
+            </div>
+          </div>
+          <ul id="history" class="gallery"></ul>
+          <p id="historyEmpty" class="empty" hidden>Nothing saved yet. Hover any photo or video on a supported site and click the download button.</p>
+        </section>
 
-      <section class="card" aria-labelledby="h-deleted">
-        <div class="head">
-          <h2 id="h-deleted">Delete log</h2>
-          <button class="btn" id="exportLog" type="button">Export</button>
-        </div>
-        <p class="muted" id="deleteSummary"></p>
-      </section>
+        <section class="card" id="cleanup">
+          <div class="head">
+            <h2>Clean-up log</h2>
+            <button class="btn" id="exportLog" type="button">Export</button>
+          </div>
+          <p class="muted" id="deleteSummary"></p>
+        </section>
 
-      <section class="card" aria-labelledby="h-privacy">
-        <h2 id="h-privacy">Privacy</h2>
-        <p>Pluck runs only in your browser. It reads the data the site already sent to you, saves files with Chrome's own downloader, and sends nothing to any other server. Your history stays on this computer.</p>
-        <p class="muted">Download only what you have the right to keep. Respect the people who made it.</p>
-      </section>
+        <section class="card" id="privacy">
+          <h2>Privacy</h2>
+          <p>Pluck runs only in your browser. It reads what the site already sent to you, saves files with Chrome's own downloader, and sends nothing to any server. Your history stays on this computer.</p>
+          <p class="muted">Download only what you have the right to keep, and respect the people who made it.</p>
+        </section>
+      </main>
     </div>
     <script src="../shared/util.js"></script>
     <script src="options.js"></script>

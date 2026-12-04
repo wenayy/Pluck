@@ -68,41 +68,61 @@ function formatBytes(n) {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
-async function loadHistory() {
-  const { history = [] } = await chrome.storage.local.get('history');
+let historyAll = [];
+
+function renderHistory() {
+  const q = ($('#hSearch').value || '').trim().toLowerCase();
+  const items = q ? historyAll.filter((h) => `${h.filename} ${h.site} ${h.author}`.toLowerCase().includes(q)) : historyAll;
   const list = $('#history');
   list.textContent = '';
-  $('#historyEmpty').hidden = history.length > 0;
-  for (const h of history.slice(0, 200)) {
+  $('#historyEmpty').hidden = items.length > 0;
+  $('#historyEmpty').textContent = historyAll.length ? 'No downloads match your search.' : 'Nothing saved yet. Hover any photo or video on a supported site and click the download button.';
+  for (const h of items.slice(0, 300)) {
     const li = document.createElement('li');
-    let thumb;
-    if (h.thumb) {
-      thumb = document.createElement('img');
-      thumb.src = h.thumb;
-      thumb.alt = '';
-      thumb.loading = 'lazy';
-      thumb.referrerPolicy = 'no-referrer';
-    } else {
-      thumb = document.createElement('span');
-      thumb.className = 'ph';
-    }
+    const pic = document.createElement('div');
+    pic.className = 'pic';
+    if (h.thumb) pic.style.backgroundImage = `url("${h.thumb.replace(/"/g, '%22')}")`;
+    else pic.textContent = h.type === 'video' ? '▶' : '▣';
+    const type = document.createElement('span');
+    type.className = 'type';
+    type.textContent = h.type === 'video' ? 'VIDEO' : 'PHOTO';
+    pic.append(type);
     const meta = document.createElement('div');
     meta.className = 'meta';
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = h.filename;
+    name.textContent = h.filename.split('/').pop();
+    name.title = h.filename;
     const sub = document.createElement('div');
     sub.className = 'sub';
     const size = h.bytes ? ` · ${formatBytes(h.bytes)}` : '';
-    sub.textContent = `${h.site}${h.author ? ' · @' + h.author : ''}${size} · ${new Date(h.at).toLocaleString()}`;
-    meta.append(name, sub);
+    sub.textContent = `${h.author ? '@' + h.author : h.site}${size} · ${new Date(h.at).toLocaleDateString()}`;
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Open';
+    open.addEventListener('click', () => chrome.downloads.open(h.downloadId));
     const show = document.createElement('button');
     show.type = 'button';
-    show.textContent = 'Show file';
+    show.textContent = 'Show in folder';
     show.addEventListener('click', () => chrome.downloads.show(h.downloadId));
-    li.append(thumb, meta, show);
+    acts.append(open, show);
+    meta.append(name, sub, acts);
+    li.append(pic, meta);
     list.append(li);
   }
+}
+
+async function loadHistory() {
+  const { history = [] } = await chrome.storage.local.get('history');
+  historyAll = history;
+  const videos = history.filter((h) => h.type === 'video').length;
+  $('#sFiles').textContent = history.length;
+  $('#sVideos').textContent = videos;
+  $('#sPhotos').textContent = history.length - videos;
+  $('#sSize').textContent = formatBytes(history.reduce((n, h) => n + (h.bytes || 0), 0));
+  renderHistory();
 }
 
 async function loadDeleteLog() {
@@ -120,6 +140,18 @@ async function loadDeleteLog() {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
 }
+
+$('#ver').textContent = `version ${chrome.runtime.getManifest().version}`;
+$('#hSearch').addEventListener('input', renderHistory);
+// Highlight the section in view in the side menu.
+const navLinks = [...document.querySelectorAll('.side nav a')];
+const io = new IntersectionObserver(
+  (entries) => {
+    for (const e of entries) if (e.isIntersecting) navLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${e.target.id}`));
+  },
+  { rootMargin: '-30% 0px -60% 0px' }
+);
+document.querySelectorAll('.card[id]').forEach((c) => io.observe(c));
 
 $('#clearHistory').addEventListener('click', async () => {
   await chrome.storage.local.set({ history: [] });

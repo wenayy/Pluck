@@ -104,7 +104,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   });
   const current = await chrome.storage.sync.get(null);
   await chrome.storage.sync.set({ ...DEFAULTS, ...current });
-  if (details.reason === 'install') chrome.runtime.openOptionsPage();
+  if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome/welcome.html') });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
