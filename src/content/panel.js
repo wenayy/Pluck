@@ -90,6 +90,9 @@
     .chips input { position: absolute; opacity: 0; pointer-events: none; }
     .chips span { display: inline-block; padding: 6px 10px; border-radius: 99px; border: 1px solid #3a3a44; color: #c9c9d1; font-size: 12px; font-weight: 600; }
     .chips input:checked + span { background: #3a2427; border-color: #e5484d; color: #fff; }
+    .big-chips span { padding: 8px 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+    .tick { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #6b6b76; display: inline-block; }
+    .chips input:checked + span .tick { background: #e5484d; border-color: #e5484d; box-shadow: inset 0 0 0 2px #3a2427; }
     .chips input:focus-visible + span { outline: 2px solid #8a7dff; outline-offset: 1px; }
     .range { margin-top: 8px; gap: 10px; }
     .chips + .filters, .range + .q { margin-top: 12px; }
@@ -408,19 +411,28 @@
     const box = $('#del');
     const R = Pluck.bulk.remove;
     const me = site === 'x' ? R.xMe() : R.igMe();
-    const modes =
+    // X: tick any mix. Instagram: posts and stories live on different screens, so pick one.
+    const multi = site === 'x';
+    const kindsList =
       site === 'x'
-        ? [['posts', 'Posts & replies'], ['reposts', 'Reposts'], ['likes', 'Likes']]
+        ? [['posts', 'Posts'], ['replies', 'Replies'], ['reposts', 'Reposts'], ['likes', 'Likes']]
         : [['posts', 'Posts & reels'], ['stories', 'Stories']];
-    const noun = (n, m) => `${n} ${NOUNS[site][m][n === 1 ? 0 : 1]}`;
+    const WORDS = { posts: ['post', 'posts'], replies: ['reply', 'replies'], reposts: ['repost', 'reposts'], likes: ['like', 'likes'], stories: ['story', 'stories'] };
+    const word = (k, n) => WORDS[k][n === 1 ? 0 : 1];
+    const breakdown = (items) => {
+      const by = {};
+      for (const it of items) by[it.kind] = (by[it.kind] || 0) + 1;
+      return Object.entries(by).map(([k, n]) => `${n} ${word(k, n)}`).join(' · ');
+    };
 
     box.textContent = '';
     box.appendChild(
       h(`<div>
         <section id="s-choose">
           <div class="who"><span class="muted">Account</span><strong id="me"></strong></div>
-          <div class="seg" role="radiogroup" aria-label="What to delete">
-            ${modes.map(([v, l], i) => `<label><input type="radio" name="mode" value="${v}" ${i === 0 ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+          <div class="q">What do you want to delete?${multi ? ' <span class="muted">Pick one or more</span>' : ''}</div>
+          <div class="chips big-chips" role="${multi ? 'group' : 'radiogroup'}" aria-label="What to delete">
+            ${kindsList.map(([v, l], i) => `<label><input type="${multi ? 'checkbox' : 'radio'}" name="kind" value="${v}" ${i === 0 ? 'checked' : ''}><span>${multi ? '<i class="tick"></i>' : ''}${l}</span></label>`).join('')}
           </div>
           <div id="where" class="where"></div>
           <div class="q">Which ones?</div>
@@ -452,8 +464,8 @@
             <div class="row"><label>Speed <select id="d-speed"><option value="safe" selected>Safe (recommended)</option><option value="normal">Faster</option></select></label></div>
           </details>
           <p class="sentence" id="sentence"></p>
-          <button class="btn primary wide" id="d-find" type="button">Find what to delete</button>
-          <p class="hint muted">Nothing is deleted at this step. You will see a preview first.</p>
+          <button class="btn primary wide" id="d-find" type="button">Preview what will be deleted</button>
+          <p class="hint muted">Nothing is deleted yet. Next you'll see every item, and only then choose to delete.</p>
         </section>
 
         <section id="s-preview" hidden>
@@ -518,7 +530,10 @@
     /** One plain sentence that says exactly what will happen. */
     const sentence = () => {
       const m = mode();
-      const what = { posts: site === 'x' ? 'posts and replies' : 'posts and reels', reposts: 'reposts', likes: 'likes', stories: 'stories' }[m];
+      const k = kinds();
+      if (!k.length) return 'Pick at least one thing to delete.';
+      const names = k.map((x) => ({ posts: site === 'x' ? 'posts' : 'posts and reels', replies: 'replies', reposts: 'reposts', likes: 'likes', stories: 'stories' })[x]);
+      const what = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
       const age = pick('age');
       let when = '';
       if (age === 'range') {
@@ -534,16 +549,46 @@
       const keep = Pluck.bulk.remove.parseKeepList($('#d-keep').value).size;
       const protect = [];
       if (keep) protect.push(`${keep} you protected`);
-      if ($('#d-pinned') && $('#d-pinned').checked && m === 'posts') protect.push('your pinned post');
-      const verb = m === 'likes' ? 'Unlike' : m === 'reposts' ? 'Undo' : 'Delete';
+      if ($('#d-pinned') && $('#d-pinned').checked && k.includes('posts')) protect.push('your pinned post');
+      const verb = k.length === 1 && m === 'likes' ? 'Remove' : k.length === 1 && m === 'reposts' ? 'Undo' : 'Delete';
       return `${verb} your ${what}${when}${limit}.${protect.length ? ` Keeps ${protect.join(' and ')}.` : ''}`;
     };
 
     const show = (id) => ['s-choose', 's-preview', 's-run', 's-done'].forEach((x) => ($(`#${x}`).hidden = x !== id));
-    const mode = () => box.querySelector('input[name="mode"]:checked').value;
+    const kinds = () => [...box.querySelectorAll('input[name="kind"]:checked')].map((i) => i.value);
+    const mode = () => kinds()[0] || 'posts';
+    /** Which page each part runs on: X timeline items together, likes separately. */
+    const phases = () => {
+      const k = kinds();
+      if (site !== 'x') return k.length ? [{ mode: k[0] }] : [];
+      const out = [];
+      const tl = k.filter((x) => x !== 'likes');
+      if (tl.length) out.push({ mode: 'timeline', kinds: tl, path: `/${me}/with_replies` });
+      if (k.includes('likes')) out.push({ mode: 'likes', path: '/i/history/likes' });
+      return out;
+    };
+    /** Run every phase in turn, moving between pages without reloading. */
+    const runPhases = async (extra, signal, onEvent) => {
+      let total = 0;
+      const cap = extra.max || options().max;
+      for (const ph of phases()) {
+        if (signal.stopped) break;
+        if (ph.path && !(await R.goTo(ph.path))) throw new Error(`Couldn't open ${ph.mode === 'likes' ? 'your Likes' : 'your profile'}. Open it and try again.`);
+        const left = cap - total;
+        if (left <= 0) break;
+        await R.run(options({ ...extra, mode: ph.mode, kinds: ph.kinds, max: left }), signal, (e) => {
+          if (e.type === 'item') {
+            total++;
+            onEvent({ ...e, done: total });
+          } else if (e.type !== 'done') onEvent(e);
+        });
+      }
+      return total;
+    };
     const options = (extra = {}) => ({
       site,
       mode: mode(),
+      kinds: kinds(),
       speed: $('#d-speed').value,
       max: cap(),
       ...dateRange(),
@@ -555,12 +600,18 @@
 
     // ---- step 1: choose
     const updateChoose = () => {
-      const req = R.requiredPage(site, mode(), me || 'you');
-      const ok = !!me && R.onRequiredPage(req);
       const where = $('#where');
       where.textContent = '';
-      if (ok) where.appendChild(h('<span class="ok">✓ Ready on this page</span>'));
-      else if (req) {
+      let ok;
+      if (multi) {
+        ok = !!me && kinds().length > 0;
+        if (!me) where.textContent = 'Sign in to X first.';
+        else if (ok) where.appendChild(h('<span class="ok">✓ Pluck opens the right pages by itself</span>'));
+      }
+      const req = multi ? null : R.requiredPage(site, mode(), me || 'you');
+      if (!multi) ok = !!me && R.onRequiredPage(req);
+      if (!multi && ok) where.appendChild(h('<span class="ok">✓ Ready on this page</span>'));
+      else if (!multi && req) {
         const go = h('<button class="btn wide" type="button"></button>');
         go.textContent = `Go to ${req.label}`;
         go.addEventListener('click', () => {
@@ -590,20 +641,20 @@
       const signal = A.createSignal();
       state.del = { signal };
       $('#d-find').disabled = true;
-      $('#d-find').textContent = 'Looking…';
+      $('#d-find').textContent = 'Looking through your account…';
       found = [];
       const skipped = {};
       try {
-        await R.run(options({ dryRun: true }), signal, (e) => {
+        await runPhases({ dryRun: true }, signal, (e) => {
           if (e.type === 'item') {
             found.push(e);
-            $('#d-find').textContent = `Looking… ${found.length} found`;
+            $('#d-find').textContent = `Looking… ${found.length} found so far`;
           } else if (e.type === 'skip') skipped[e.reason] = (skipped[e.reason] || 0) + 1;
         });
       } catch (err) {
         $('#where').textContent = err.message || String(err);
       }
-      $('#d-find').textContent = 'Find what to delete';
+      $('#d-find').textContent = 'Preview what will be deleted';
       $('#d-find').disabled = false;
       window.scrollTo({ top: 0 });
       if (!found.length && !Object.keys(skipped).length) return;
@@ -614,7 +665,7 @@
     function renderPreview(skipped) {
       const m = mode();
       $('#p-count').textContent = found.length;
-      $('#p-label').textContent = found.length === 1 ? `${NOUNS[site][m][0]} will be deleted` : `${NOUNS[site][m][1]} will be deleted`;
+      $('#p-label').textContent = found.length ? `${found.length === 1 ? 'item' : 'items'} will be deleted: ${breakdown(found)}` : 'Nothing matches your choices';
       const kept = Object.entries(skipped).map(([r, n]) => `${n} ${SKIP_TEXT[r] || r}`);
       $('#p-kept').textContent = kept.length ? `Kept: ${kept.join(' · ')}` : '';
       const grid = $('#p-thumbs');
@@ -645,7 +696,7 @@
       $('#p-confirm').hidden = !found.length;
       const go = $('#p-go');
       go.hidden = !found.length;
-      go.textContent = `Delete ${noun(found.length, m)}`;
+      go.textContent = `Delete ${found.length === 1 ? 'this item' : `these ${found.length}`}`;
       go.disabled = true;
     }
     $('#d-confirm').addEventListener('input', () => ($('#p-go').disabled = $('#d-confirm').value.trim().toUpperCase() !== 'DELETE'));
@@ -686,8 +737,10 @@
         $('#r-sub').textContent = e.text || '';
       };
       let stoppedReason = '';
+      const deleted = [];
       try {
-        await R.run(options({ dryRun: false, only: new Set(byId.keys()), max: total }), signal, (e) => {
+        await runPhases({ dryRun: false, only: new Set(byId.keys()), max: total }, signal, (e) => {
+          if (e.type === 'item') deleted.push(e);
           if (e.type === 'working') {
             if (!signal.paused) $('#r-title').textContent = `Deleting ${done + 1} of ${total}…`;
             setNow(e);
@@ -715,12 +768,13 @@
       const ok = done > 0 && !failed.length && done === total;
       $('#d-icon').textContent = ok ? '✓' : done ? '!' : '×';
       $('#d-icon').className = `done-icon ${ok ? 'good' : 'warn'}`;
-      $('#d-title').textContent = done ? `${noun(done, m)} deleted` : 'Nothing was deleted';
+      $('#d-title').textContent = done ? `${done} deleted` : 'Nothing was deleted';
       const notes = [];
       if (signal.stopped && done < total && !stoppedReason) notes.push('You stopped it.');
       if (stoppedReason) notes.push(stoppedReason);
       const missing = total - done - failed.length;
       if (missing > 0 && !signal.stopped && !stoppedReason) notes.push(`${missing} couldn't be found on the page anymore.`);
+      if (deleted.length) notes.unshift(`${breakdown(deleted)}.`);
       $('#d-sub').textContent = notes.join(' ');
       const list = $('#d-failed');
       list.textContent = '';
