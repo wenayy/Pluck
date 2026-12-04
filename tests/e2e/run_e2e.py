@@ -90,12 +90,28 @@ LI_HTML = """<!doctype html><html><head><title>LinkedIn</title></head><body>
 </script></body></html>"""
 
 
+IG_MODAL_HTML = """<!doctype html><html><head><title>Instagram</title></head><body style="margin:0">
+<main><div class="grid" style="display:grid;grid-template-columns:repeat(3,300px);gap:4px">
+  <a href="/p/BehindAAAA1/"><img id="behind" width="300" height="300" src="https://scontent.cdninstagram.com/v/t51.2885-15/behind_one_n.jpg" /></a>
+  <a href="/p/BehindAAAA2/"><img width="300" height="300" src="https://scontent.cdninstagram.com/v/t51.2885-15/behind_two_n.jpg" /></a>
+  <a href="/p/BehindAAAA3/"><img id="behind3" width="300" height="300" src="https://scontent.cdninstagram.com/v/t51.2885-15/behind_three_n.jpg" /></a>
+</div></main>
+<div role="dialog" aria-modal="true" style="position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center">
+  <div style="display:flex;width:880px;height:500px">
+    <div style="width:500px;position:relative"><img id="open" width="500" height="500" src="https://scontent.cdninstagram.com/v/t51.2885-15/open_post_n.jpg" /><a href="/p/OpenPost11/">open</a></div>
+    <div id="comments" style="width:380px;background:#25262b;color:#fff">No comments yet.</div>
+  </div>
+</div></body></html>"""
+
+
 def respond(url):
     """(status, content type, body) for a requested URL."""
     if url.startswith('https://www.instagram.com/graphql/query'):
         return 200, 'application/json', (FIX / 'ig-feed-timeline.json').read_bytes()
     if url.startswith('https://api.x.com/graphql/'):
         return 200, 'application/json', (FIX / 'x-tweet-detail.json').read_bytes()
+    if url.startswith('https://www.instagram.com/modal-test'):
+        return 200, 'text/html', IG_MODAL_HTML.encode()
     if url.startswith('https://www.instagram.com/'):
         return 200, 'text/html', IG_HTML.encode()
     if url.startswith('https://x.com/'):
@@ -254,6 +270,23 @@ def main():
             urls = [d['url'] for d in (got2 or [])]
             check('instagram: carousel video saved at highest quality', any(u.endswith('CCC_high.mp4') for u in urls), str(urls))
         check('instagram: no page errors', not errors, '; '.join(errors))
+
+        # Open post over the grid: media behind the window must not get a button.
+        page.goto('https://www.instagram.com/modal-test/', wait_until='domcontentloaded')
+        time.sleep(0.4)
+        def hover_at(px, py):
+            page.mouse.move(px - 15, py - 15)
+            page.mouse.move(px, py)
+            time.sleep(0.35)
+            return button_box(page)
+        c = page.locator('#comments').bounding_box()
+        check('instagram: no button over the comments panel (reel behind it)', not hover_at(c['x'] + 200, c['y'] + 250))
+        o = page.locator('#open').bounding_box()
+        check('instagram: button on the open post', hover_at(o['x'] + 250, o['y'] + 250))
+        check('instagram: button goes away when moving to the comments', not hover_at(c['x'] + 150, c['y'] + 300))
+        b = page.locator('#behind3').bounding_box()
+        check('instagram: no button on grid media behind the dim backdrop', not hover_at(b['x'] + 280, b['y'] + 20))
+        page.screenshot(path=str(OUT / 'instagram-modal.png'))
 
         # -------------------------------------------------------------------- X
         page2 = ctx.new_page()
