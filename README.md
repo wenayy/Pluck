@@ -4,6 +4,8 @@
 
 [Website & FAQ](https://wenayy.github.io/Pluck/) · [Privacy](https://wenayy.github.io/Pluck/privacy.html) · [☕ Buy me a coffee](https://buymeacoffee.com/wenayy)
 
+![Pluck downloading an Instagram reel in one click](docs/img/screenshot-1.png)
+
 ## Features
 
 - **Instagram downloader:** reels, posts, carousels (one item or all), stories and highlights in full quality.
