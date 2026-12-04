@@ -108,6 +108,13 @@
     .now div { display: flex; flex-direction: column; min-width: 0; }
     .now span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
     #s-run .bar > i { background: #e5484d; }
+    #s-run .bar > i.busy { width: 35% !important; animation: slide 1.2s ease-in-out infinite; }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+    .quick { margin-top: 14px; border: 1px solid #4a2a2e; border-radius: 10px; padding: 10px 12px; }
+    .quick summary { cursor: pointer; font-weight: 700; color: #ffb4b4; }
+    .quick p { font-size: 12px; margin: 8px 0; }
+    .quick .confirm-row { margin-bottom: 8px; }
+    .quick input { font: inherit; font-weight: 700; letter-spacing: .08em; flex: 1; min-width: 0; }
     .spread { justify-content: space-between; }
     .done-icon { width: 52px; height: 52px; margin: 6px auto 8px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; font-weight: 800; }
     .done-icon.good { background: #1f3d2b; color: #46c37b; }
@@ -500,6 +507,18 @@
           <p class="sentence" id="sentence"></p>
           <button class="btn primary wide" id="d-find" type="button">Preview what will be deleted</button>
           <p class="hint muted">Nothing is deleted yet. Next you'll see every item, and only then choose to delete.</p>
+          <details class="quick">
+            <summary>Skip the preview — delete right away</summary>
+            <p class="muted">Faster for big clean-ups: Pluck deletes each matching item as it finds it, from newest down. "Order" doesn't apply here.</p>
+            <div class="confirm-row">
+              <input type="text" id="q-confirm" autocomplete="off" spellcheck="false" placeholder="Type DELETE" aria-label="Type DELETE to confirm">
+              <button class="btn fill" id="q-fill" type="button" title="Fill in DELETE for me">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16 1H6a2 2 0 0 0-2 2v12h2V3h10V1zm3 4H10a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H10V7h9v14z"/></svg>
+                Paste
+              </button>
+            </div>
+            <button class="btn danger wide" id="q-go" type="button" disabled>Delete now, no preview</button>
+          </details>
         </section>
 
         <section id="s-preview" hidden>
@@ -757,11 +776,34 @@
     $('#p-back').addEventListener('click', () => show('s-choose'));
 
     // ---- step 3: delete exactly what was previewed
-    $('#p-go').addEventListener('click', async () => {
+    $('#p-go').addEventListener('click', () => {
       if ($('#d-confirm').value.trim().toUpperCase() !== 'DELETE' || !found.length) return;
-      const m = mode();
-      const total = found.length;
-      const byId = new Map(found.map((f) => [f.id, f]));
+      startDelete(found);
+    });
+
+    // ---- or: skip the preview and delete while scanning
+    const quickReady = () => ($('#q-go').disabled = !kinds().length || $('#q-confirm').value.trim().toUpperCase() !== 'DELETE');
+    $('#q-confirm').addEventListener('input', quickReady);
+    $('#q-fill').addEventListener('click', () => {
+      $('#q-confirm').value = 'DELETE';
+      quickReady();
+      $('#q-go').focus();
+    });
+    $('#q-go').addEventListener('click', () => {
+      if ($('#q-confirm').value.trim().toUpperCase() !== 'DELETE') return;
+      $('#q-confirm').value = '';
+      quickReady();
+      startDelete(null);
+    });
+
+    /**
+     * items: the previewed list (delete exactly these), or null to delete
+     * everything that matches the choices, top to bottom, without a preview.
+     */
+    async function startDelete(items) {
+      const direct = !items;
+      const total = direct ? top() || null : items.length;
+      const byId = new Map((items || []).map((f) => [f.id, f]));
       const failed = [];
       let done = 0;
       const started = Date.now();
@@ -769,7 +811,8 @@
       state.del = { signal };
       show('s-run');
       $('#r-bar').style.width = '0%';
-      $('#r-count').textContent = `0 of ${total}`;
+      $('#r-bar').classList.toggle('busy', !total);
+      $('#r-count').textContent = total ? `0 of ${total}` : '0 deleted';
       $('#r-eta').textContent = '';
       $('#r-pause').textContent = 'Pause';
       $('#r-pause').onclick = () => {
@@ -793,13 +836,18 @@
       let stoppedReason = '';
       const deleted = [];
       try {
-        await runPhases({ dryRun: false, only: new Set(byId.keys()), max: total }, signal, (e) => {
+        const opts = direct ? { dryRun: false, max: total || SCAN_LIMIT } : { dryRun: false, only: new Set(byId.keys()), max: total };
+        await runPhases(opts, signal, (e) => {
           if (e.type === 'item') deleted.push(e);
           if (e.type === 'working') {
-            if (!signal.paused) $('#r-title').textContent = `Deleting ${done + 1} of ${total}…`;
+            if (!signal.paused) $('#r-title').textContent = total ? `Deleting ${done + 1} of ${total}…` : `Deleting item ${done + 1}…`;
             setNow(e);
           } else if (e.type === 'item') {
             done = e.done;
+            if (!total) {
+              $('#r-count').textContent = `${done} deleted · ${breakdown(deleted)}`;
+              return;
+            }
             $('#r-bar').style.width = `${Math.round((done / total) * 100)}%`;
             $('#r-count').textContent = `${done} of ${total} deleted`;
             const per = (Date.now() - started) / done;
@@ -819,14 +867,15 @@
 
       // ---- result
       show('s-done');
-      const ok = done > 0 && !failed.length && done === total;
+      $('#r-bar').classList.remove('busy');
+      const ok = done > 0 && !failed.length && (direct || done === total);
       $('#d-icon').textContent = ok ? '✓' : done ? '!' : '×';
       $('#d-icon').className = `done-icon ${ok ? 'good' : 'warn'}`;
       $('#d-title').textContent = done ? `${done} deleted` : 'Nothing was deleted';
       const notes = [];
-      if (signal.stopped && done < total && !stoppedReason) notes.push('You stopped it.');
+      if (signal.stopped && (direct || done < total) && !stoppedReason) notes.push('You stopped it.');
       if (stoppedReason) notes.push(stoppedReason);
-      const missing = total - done - failed.length;
+      const missing = direct ? 0 : total - done - failed.length;
       if (missing > 0 && !signal.stopped && !stoppedReason) notes.push(`${missing} couldn't be found on the page anymore.`);
       if (deleted.length) notes.unshift(`${breakdown(deleted)}.`);
       $('#d-sub').textContent = notes.join(' ');
@@ -845,7 +894,7 @@
         }
       }
       $('#d-again').onclick = () => show('s-choose');
-    });
+    }
   }
 
   Pluck.panel = { open, close, onBatchProgress };
