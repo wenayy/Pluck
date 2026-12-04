@@ -98,7 +98,9 @@
     .chips + .filters, .range + .q { margin-top: 12px; }
     .sentence { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: #17171a; border-left: 3px solid #e5484d; font-weight: 600; line-height: 1.45; }
     .confirm { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-    .confirm input { font-weight: 700; letter-spacing: .08em; }
+    .confirm input { font-weight: 700; letter-spacing: .08em; flex: 1; min-width: 0; }
+    .confirm-row { display: flex; gap: 6px; }
+    .fill { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; font-size: 12px; }
     .actions { display: flex; gap: 8px; }
     .actions .btn { flex: 1; }
     .now { display: flex; gap: 10px; align-items: center; min-height: 48px; }
@@ -179,12 +181,39 @@
   }
 
   // ------------------------------------------------------- download tab ---
+  const WHEN_OPTIONS = [
+    ['all', 'Any time'],
+    ['30', 'Older than 1 month'],
+    ['90', 'Older than 3 months'],
+    ['180', 'Older than 6 months'],
+    ['365', 'Older than 1 year'],
+    ['range', 'Between two dates…'],
+  ];
+  const DELETE_ORDERS = [
+    ['oldest', 'Oldest first'],
+    ['newest', 'Newest first'],
+    ['least-liked', 'Least liked'],
+    ['most-liked', 'Most liked'],
+    ['least-viewed', 'Least viewed'],
+    ['most-viewed', 'Most viewed'],
+  ];
+  const num = (v, missing) => (v == null ? missing : v);
+  const ORDER_SORT = {
+    oldest: (a, b) => num(a.takenAt, Infinity) - num(b.takenAt, Infinity),
+    newest: (a, b) => num(b.takenAt, -1) - num(a.takenAt, -1),
+    'least-liked': (a, b) => num(a.likes, Infinity) - num(b.likes, Infinity),
+    'most-liked': (a, b) => num(b.likes, -1) - num(a.likes, -1),
+    'least-viewed': (a, b) => num(a.views, Infinity) - num(b.views, Infinity),
+    'most-viewed': (a, b) => num(b.views, -1) - num(a.views, -1),
+  };
+  const SCAN_LIMIT = 5000;
   const SORT_LABELS = [
     ['newest', 'Newest first'],
     ['oldest', 'Oldest first'],
     ['most-viewed', 'Most viewed'],
     ['least-viewed', 'Least viewed'],
     ['most-liked', 'Most liked'],
+    ['least-liked', 'Least liked'],
     ['most-commented', 'Most commented'],
   ];
 
@@ -211,14 +240,19 @@
           <label><input type="radio" name="kind" value="photos"><span>Photos</span></label>
         </div>
         <div class="row sortrow">
+          <label>When <select id="f-when">${WHEN_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+        </div>
+        <div class="row range" id="f-range" hidden>
+          <label>From <input type="date" id="f-from"></label>
+          <label>to <input type="date" id="f-to"></label>
+        </div>
+        <div class="row sortrow">
           <label>Sort by <select id="f-sort">${SORT_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
           <label>Top <input type="number" id="f-limit" min="1" placeholder="all"></label>
         </div>
         <p class="hint muted" id="sort-hint" hidden></p>
         <details class="filters">
           <summary>More filters <span id="dl-fsum" class="muted"></span></summary>
-          <div class="row"><label>From <input type="date" id="f-from"></label></div>
-          <div class="row"><label>To <input type="date" id="f-to"></label></div>
           ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="f-reposts"> Include reposts</label></div><div class="row"><label><input type="checkbox" id="f-noreplies"> Skip replies</label></div>' : ''}
           ${isStory ? `<div class="row"><label><input type="checkbox" id="f-walk" checked> Step through all ${target.kind === 'highlight' ? 'highlights' : 'stories'}</label></div>${target.kind === 'highlight' ? '<div class="row"><label><input type="checkbox" id="f-allhl" checked> Every loaded highlight</label></div>' : ''}` : ''}
         </details>
@@ -244,15 +278,24 @@
       noReplies: !!($('#f-noreplies') && $('#f-noreplies').checked),
       walk: !!($('#f-walk') && $('#f-walk').checked),
       allHighlights: !!($('#f-allhl') && $('#f-allhl').checked),
-      from: $('#f-from').value || null,
-      to: $('#f-to').value || null,
+      ...whenDates(),
       limit: Number($('#f-limit').value) || 0,
     });
+
+    /** "Older than N days" -> posts up to that day; "Between" -> both dates. */
+    const whenDates = () => {
+      const w = $('#f-when').value;
+      if (w === 'range') return { from: $('#f-from').value || null, to: $('#f-to').value || null };
+      if (w === 'all') return { from: null, to: null };
+      const d = new Date();
+      d.setDate(d.getDate() - Number(w) - 1);
+      return { from: null, to: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
+    };
 
     let selection = [];
     const metric = (post, sort) => {
       if (/viewed/.test(sort) && post.views != null) return `▶ ${U.compactNumber(post.views)}`;
-      if (sort === 'most-liked' && post.likes != null) return `♥ ${U.compactNumber(post.likes)}`;
+      if (/liked/.test(sort) && post.likes != null) return `♥ ${U.compactNumber(post.likes)}`;
       if (sort === 'most-commented' && post.comments != null) return `💬 ${U.compactNumber(post.comments)}`;
       return '';
     };
@@ -271,14 +314,13 @@
         go.textContent = files ? `Download ${files}` : 'Download';
       }
       // Sorting by a number the site did not send is meaningless: say so.
-      const needs = /viewed/.test(f.sort) ? 'views' : f.sort === 'most-liked' ? 'likes' : f.sort === 'most-commented' ? 'comments' : null;
+      const needs = /viewed/.test(f.sort) ? 'views' : /liked/.test(f.sort) ? 'likes' : f.sort === 'most-commented' ? 'comments' : null;
       const missing = needs ? selection.filter((x) => x.post[needs] == null).length : 0;
       const hint = $('#sort-hint');
       hint.hidden = !missing;
       if (missing) hint.textContent = site === 'instagram' && needs === 'views' ? `${missing} without a view count. Instagram shows views on the Reels tab: open it for the full ranking.` : `${missing} without a ${needs.replace(/s$/, '')} count are listed last.`;
+      $('#f-range').hidden = $('#f-when').value !== 'range';
       const parts = [];
-      if (f.from) parts.push(`from ${f.from}`);
-      if (f.to) parts.push(`to ${f.to}`);
       if (f.reposts) parts.push('reposts');
       if (f.noReplies) parts.push('no replies');
       $('#dl-fsum').textContent = parts.length ? `· ${parts.join(', ')}` : '';
@@ -405,6 +447,7 @@
     'outside dates': 'outside your dates',
     'date unknown': 'date not known yet',
     'not your post': 'not yours',
+    'beyond your top': 'beyond your top pick',
   };
 
   function renderDelete() {
@@ -435,25 +478,16 @@
             ${kindsList.map(([v, l], i) => `<label><input type="${multi ? 'checkbox' : 'radio'}" name="kind" value="${v}" ${i === 0 ? 'checked' : ''}><span>${multi ? '<i class="tick"></i>' : ''}${l}</span></label>`).join('')}
           </div>
           <div id="where" class="where"></div>
-          <div class="q">Which ones?</div>
-          <div class="chips" role="radiogroup" aria-label="Which ones">
-            <label><input type="radio" name="age" value="all" checked><span>All of them</span></label>
-            <label><input type="radio" name="age" value="30"><span>Older than 1 month</span></label>
-            <label><input type="radio" name="age" value="90"><span>Older than 3 months</span></label>
-            <label><input type="radio" name="age" value="180"><span>Older than 6 months</span></label>
-            <label><input type="radio" name="age" value="365"><span>Older than 1 year</span></label>
-            <label><input type="radio" name="age" value="range"><span>Between two dates…</span></label>
+          <div class="row sortrow">
+            <label>When <select id="d-when">${WHEN_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
           </div>
           <div class="row range" id="range" hidden>
             <label>From <input type="date" id="d-from"></label>
             <label>to <input type="date" id="d-to"></label>
           </div>
-          <div class="q">How many at most?</div>
-          <div class="chips" role="radiogroup" aria-label="How many at most">
-            <label><input type="radio" name="cap" value="10"><span>10</span></label>
-            <label><input type="radio" name="cap" value="50" checked><span>50</span></label>
-            <label><input type="radio" name="cap" value="200"><span>200</span></label>
-            <label><input type="radio" name="cap" value="10000"><span>No limit</span></label>
+          <div class="row sortrow">
+            <label>Order <select id="d-order">${DELETE_ORDERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+            <label>Top <input type="number" id="d-top" min="1" placeholder="all"></label>
           </div>
           <details class="filters">
             <summary>Protect some posts <span id="f-summary" class="muted"></span></summary>
@@ -474,7 +508,13 @@
           <div class="thumbs" id="p-thumbs"></div>
           <div class="confirm" id="p-confirm">
             <label for="d-confirm">Type <b>DELETE</b> to confirm</label>
-            <input type="text" id="d-confirm" autocomplete="off" spellcheck="false" placeholder="DELETE">
+            <div class="confirm-row">
+              <input type="text" id="d-confirm" autocomplete="off" spellcheck="false" placeholder="DELETE">
+              <button class="btn fill" id="d-fill" type="button" title="Fill in DELETE for me">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16 1H6a2 2 0 0 0-2 2v12h2V3h10V1zm3 4H10a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H10V7h9v14z"/></svg>
+                Paste
+              </button>
+            </div>
           </div>
           <div class="actions">
             <button class="btn" id="p-back" type="button">Back</button>
@@ -504,13 +544,12 @@
     );
     $('#me').textContent = me ? `@${me}` : 'Not detected — open your own profile';
 
-    const pick = (name) => box.querySelector(`input[name="${name}"]:checked`).value;
-    const cap = () => Number(pick('cap')) || 50;
+    const top = () => Math.max(0, Number($('#d-top').value) || 0); // 0 = all
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const nice = (v) => new Date(`${v}T00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     /** Turn the plain choice into the engine's date limits (before is exclusive). */
     const dateRange = () => {
-      const age = pick('age');
+      const age = $('#d-when').value;
       if (age === 'all') return { before: null, after: null };
       if (age === 'range') {
         const from = $('#d-from').value || null;
@@ -534,7 +573,7 @@
       if (!k.length) return 'Pick at least one thing to delete.';
       const names = k.map((x) => ({ posts: site === 'x' ? 'posts' : 'posts and reels', replies: 'replies', reposts: 'reposts', likes: 'likes', stories: 'stories' })[x]);
       const what = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-      const age = pick('age');
+      const age = $('#d-when').value;
       let when = '';
       if (age === 'range') {
         const f = $('#d-from').value;
@@ -544,14 +583,16 @@
         const label = { 30: '1 month', 90: '3 months', 180: '6 months', 365: '1 year' }[age];
         when = ` older than ${label} (before ${nice(dateRange().before)})`;
       }
-      const n = cap();
-      const limit = n >= 10000 ? '' : `, ${n} at most`;
+      const n = top();
+      const order = $('#d-order').value;
+      const orderWord = { oldest: 'oldest', newest: 'newest', 'least-liked': 'least-liked', 'most-liked': 'most-liked', 'least-viewed': 'least-viewed', 'most-viewed': 'most-viewed' }[order];
       const keep = Pluck.bulk.remove.parseKeepList($('#d-keep').value).size;
       const protect = [];
       if (keep) protect.push(`${keep} you protected`);
       if ($('#d-pinned') && $('#d-pinned').checked && k.includes('posts')) protect.push('your pinned post');
       const verb = k.length === 1 && m === 'likes' ? 'Remove' : k.length === 1 && m === 'reposts' ? 'Undo' : 'Delete';
-      return `${verb} your ${what}${when}${limit}.${protect.length ? ` Keeps ${protect.join(' and ')}.` : ''}`;
+      const head = n ? `${verb} your ${n} ${orderWord} ${what}` : `${verb} all your ${what}`;
+      return `${head}${when}.${protect.length ? ` Keeps ${protect.join(' and ')}.` : ''}`;
     };
 
     const show = (id) => ['s-choose', 's-preview', 's-run', 's-done'].forEach((x) => ($(`#${x}`).hidden = x !== id));
@@ -590,7 +631,7 @@
       mode: mode(),
       kinds: kinds(),
       speed: $('#d-speed').value,
-      max: cap(),
+      max: SCAN_LIMIT,
       ...dateRange(),
       keep: $('#d-keep').value,
       keepPinned: !$('#d-pinned') || $('#d-pinned').checked,
@@ -624,7 +665,7 @@
         where.appendChild(go);
       }
       $('#d-find').disabled = !ok;
-      $('#range').hidden = pick('age') !== 'range';
+      $('#range').hidden = $('#d-when').value !== 'range';
       const keep = Pluck.bulk.remove.parseKeepList($('#d-keep').value).size;
       $('#f-summary').textContent = keep ? `· ${keep} protected` : '';
       $('#sentence').textContent = sentence();
@@ -658,6 +699,14 @@
       $('#d-find').disabled = false;
       window.scrollTo({ top: 0 });
       if (!found.length && !Object.keys(skipped).length) return;
+      // Order everything that matched, then keep the top N the user asked for.
+      const sorter = ORDER_SORT[$('#d-order').value];
+      if (sorter) found.sort(sorter);
+      const n = top();
+      if (n && found.length > n) {
+        skipped['beyond your top'] = found.length - n;
+        found = found.slice(0, n);
+      }
       renderPreview(skipped);
       show('s-preview');
     });
@@ -700,6 +749,11 @@
       go.disabled = true;
     }
     $('#d-confirm').addEventListener('input', () => ($('#p-go').disabled = $('#d-confirm').value.trim().toUpperCase() !== 'DELETE'));
+    $('#d-fill').addEventListener('click', () => {
+      $('#d-confirm').value = 'DELETE';
+      $('#d-confirm').dispatchEvent(new Event('input'));
+      $('#p-go').focus();
+    });
     $('#p-back').addEventListener('click', () => show('s-choose'));
 
     // ---- step 3: delete exactly what was previewed

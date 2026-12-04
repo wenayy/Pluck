@@ -47,6 +47,7 @@
     'most-viewed': (a, b) => (b.views ?? -1) - (a.views ?? -1),
     'least-viewed': (a, b) => (a.views ?? Infinity) - (b.views ?? Infinity),
     'most-liked': (a, b) => (b.likes ?? -1) - (a.likes ?? -1),
+    'least-liked': (a, b) => (a.likes ?? Infinity) - (b.likes ?? Infinity),
     'most-commented': (a, b) => (b.comments ?? -1) - (a.comments ?? -1),
   };
 
