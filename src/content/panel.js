@@ -53,6 +53,44 @@
     .hint { font-size: 12px; }
     fieldset { border: 1px solid #33333b; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
     legend { padding: 0 4px; color: #b9b9c3; font-size: 12px; }
+    .wide { width: 100%; }
+    .who { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 8px; background: #2b2b33; margin-bottom: 10px; }
+    .seg { display: flex; background: #17171a; border-radius: 10px; padding: 3px; gap: 3px; margin-bottom: 10px; }
+    .seg label { flex: 1; cursor: pointer; }
+    .seg input { position: absolute; opacity: 0; pointer-events: none; }
+    .seg span { display: block; text-align: center; padding: 7px 4px; border-radius: 8px; font-weight: 600; color: #a3a3ad; }
+    .seg input:checked + span { background: #3a2427; color: #fff; box-shadow: inset 0 0 0 1px #e5484d; }
+    .seg input:focus-visible + span { outline: 2px solid #8a7dff; }
+    .where { margin: 0 0 10px; }
+    .ok { color: #46c37b; font-weight: 600; }
+    .filters { border: 1px solid #33333b; border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; }
+    .filters summary { cursor: pointer; font-weight: 600; }
+    .filters[open] summary { margin-bottom: 6px; }
+    .block { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 4px; margin: 8px 0; }
+    .headline { display: flex; align-items: baseline; gap: 8px; }
+    .headline.center { justify-content: center; font-size: 16px; }
+    .center { text-align: center; }
+    .big { font-size: 32px; font-weight: 800; color: #ff6b6f; font-variant-numeric: tabular-nums; }
+    .thumbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 10px 0 12px; max-height: 230px; overflow: auto; }
+    .tile { aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: #17171a; display: grid; place-items: center; color: #b9b9c3; font-size: 10px; text-decoration: none; }
+    .tile img { width: 100%; height: 100%; object-fit: cover; }
+    .tile.text { padding: 4px; text-align: left; align-items: start; overflow: hidden; line-height: 1.3; }
+    .tile.more { font-size: 13px; font-weight: 700; }
+    .confirm { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    .confirm input { font-weight: 700; letter-spacing: .08em; }
+    .actions { display: flex; gap: 8px; }
+    .actions .btn { flex: 1; }
+    .now { display: flex; gap: 10px; align-items: center; min-height: 48px; }
+    .now img { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; flex: none; }
+    .now div { display: flex; flex-direction: column; min-width: 0; }
+    .now span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+    #s-run .bar > i { background: #e5484d; }
+    .spread { justify-content: space-between; }
+    .done-icon { width: 52px; height: 52px; margin: 6px auto 8px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; font-weight: 800; }
+    .done-icon.good { background: #1f3d2b; color: #46c37b; }
+    .done-icon.warn { background: #3d331f; color: #f5a623; }
+    .failed { margin: 8px 0 12px; display: grid; gap: 4px; }
+    .fail { color: #ffb4b4; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     [hidden] { display: none !important; }
   `;
 
@@ -234,151 +272,286 @@
   }
 
   // --------------------------------------------------------- delete tab ---
+  // ------------------------------------------------------- delete tool ---
+  // Three calm steps instead of a log: 1. choose, 2. preview, 3. delete.
+  const NOUNS = {
+    x: { posts: ['post', 'posts'], reposts: ['repost', 'reposts'], likes: ['like', 'likes'] },
+    instagram: { posts: ['post', 'posts'], stories: ['story', 'stories'] },
+  };
+  const SKIP_TEXT = {
+    pinned: 'your pinned post',
+    'in keep list': 'on your keep list',
+    'outside dates': 'outside your dates',
+    'date unknown': 'date not known yet',
+    'not your post': 'not yours',
+  };
+
   function renderDelete() {
     const box = $('#del');
     const R = Pluck.bulk.remove;
     const me = site === 'x' ? R.xMe() : R.igMe();
     const modes =
       site === 'x'
-        ? [
-            ['posts', 'Posts & replies'],
-            ['reposts', 'Reposts'],
-            ['likes', 'Likes'],
-          ]
-        : [
-            ['posts', 'Posts & reels'],
-            ['stories', 'Stories'],
-          ];
+        ? [['posts', 'Posts & replies'], ['reposts', 'Reposts'], ['likes', 'Likes']]
+        : [['posts', 'Posts & reels'], ['stories', 'Stories']];
+    const noun = (n, m) => `${n} ${NOUNS[site][m][n === 1 ? 0 : 1]}`;
+
     box.textContent = '';
     box.appendChild(
       h(`<div>
-        <div class="warn"><strong>This permanently removes your content.</strong> It cannot be undone. Start with a dry run.</div>
-        <div class="target"><span class="muted">Signed in as</span><br><strong id="me"></strong></div>
-        <div class="row" role="radiogroup" aria-label="What to delete">
-          ${modes.map(([v, l], i) => `<label><input type="radio" name="mode" value="${v}" ${i === 0 ? 'checked' : ''}> ${l}</label>`).join('')}
-        </div>
-        <div class="row hint" id="where"></div>
-        <fieldset><legend>Limits</legend>
-          <div class="row"><label>Only before <input type="date" id="d-before"></label></div>
-          <div class="row"><label>Only after <input type="date" id="d-after"></label></div>
-          <div class="row"><label>At most <input type="number" id="d-max" min="1" max="10000" value="50"> items</label></div>
-          <div class="row"><label style="width:100%;flex-direction:column;align-items:stretch">Never delete (links or ids, one per line)<textarea id="d-keep"></textarea></label></div>
-          ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="d-pinned" checked> Keep my pinned post</label></div>' : ''}
-          <div class="row"><label><input type="checkbox" id="d-save"> Save the media first</label></div>
-          <div class="row"><label>Speed <select id="d-speed"><option value="safe" selected>Safe (recommended)</option><option value="normal">Normal</option></select></label></div>
-        </fieldset>
-        <div class="row"><label><input type="checkbox" id="d-dry" checked> Dry run (only count and highlight, delete nothing)</label></div>
-        <div class="row" id="confirm-row" hidden><label>Type <strong>DELETE</strong> to confirm <input type="text" id="d-confirm" autocomplete="off" spellcheck="false" size="9"></label></div>
-        <div class="row"><span class="stat" id="d-count">0</span><span class="muted" id="d-sub">done</span></div>
-        <div class="row">
-          <button class="btn" id="d-start" type="button">Start dry run</button>
-          <button class="btn" id="d-pause" type="button" hidden>Pause</button>
-          <button class="btn" id="d-stop" type="button" hidden>Stop</button>
-        </div>
-        <div class="log" id="d-log" aria-live="polite"></div>
+        <section id="s-choose">
+          <div class="who"><span class="muted">Account</span><strong id="me"></strong></div>
+          <div class="seg" role="radiogroup" aria-label="What to delete">
+            ${modes.map(([v, l], i) => `<label><input type="radio" name="mode" value="${v}" ${i === 0 ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+          </div>
+          <div id="where" class="where"></div>
+          <details class="filters">
+            <summary>Filters <span id="f-summary" class="muted"></span></summary>
+            <div class="row"><label>Only before <input type="date" id="d-before"></label></div>
+            <div class="row"><label>Only after <input type="date" id="d-after"></label></div>
+            <div class="row"><label>At most <input type="number" id="d-max" min="1" max="10000" value="50"></label></div>
+            <label class="block">Never delete <span class="muted">(paste links, one per line)</span><textarea id="d-keep"></textarea></label>
+            ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="d-pinned" checked> Keep my pinned post</label></div>' : ''}
+            <div class="row"><label><input type="checkbox" id="d-save"> Save a copy of the media first</label></div>
+            <div class="row"><label>Speed <select id="d-speed"><option value="safe" selected>Safe (recommended)</option><option value="normal">Faster</option></select></label></div>
+          </details>
+          <button class="btn primary wide" id="d-find" type="button">Find what to delete</button>
+          <p class="hint muted">Nothing is deleted at this step. You will see a preview first.</p>
+        </section>
+
+        <section id="s-preview" hidden>
+          <div class="headline"><span class="big" id="p-count">0</span><span id="p-label"></span></div>
+          <p class="muted" id="p-kept"></p>
+          <div class="thumbs" id="p-thumbs"></div>
+          <div class="confirm" id="p-confirm">
+            <label for="d-confirm">Type <b>DELETE</b> to confirm</label>
+            <input type="text" id="d-confirm" autocomplete="off" spellcheck="false" placeholder="DELETE">
+          </div>
+          <div class="actions">
+            <button class="btn" id="p-back" type="button">Back</button>
+            <button class="btn danger" id="p-go" type="button" disabled></button>
+          </div>
+          <p class="hint muted">This can't be undone. Pluck clicks the site's own Delete buttons, slowly, like a person.</p>
+        </section>
+
+        <section id="s-run" hidden>
+          <div class="now"><img id="r-thumb" alt=""><div><strong id="r-title">Deleting…</strong><span class="muted" id="r-sub"></span></div></div>
+          <div class="bar"><i id="r-bar"></i></div>
+          <div class="row spread"><span class="muted" id="r-count"></span><span class="muted" id="r-eta"></span></div>
+          <div class="actions">
+            <button class="btn" id="r-pause" type="button">Pause</button>
+            <button class="btn" id="r-stop" type="button">Stop</button>
+          </div>
+        </section>
+
+        <section id="s-done" hidden>
+          <div class="done-icon" id="d-icon">✓</div>
+          <div class="headline center"><strong id="d-title"></strong></div>
+          <p class="muted center" id="d-sub"></p>
+          <div id="d-failed" class="failed"></div>
+          <button class="btn primary wide" id="d-again" type="button">Done</button>
+        </section>
       </div>`)
     );
     $('#me').textContent = me ? `@${me}` : 'Not detected — open your own profile';
 
+    const show = (id) => ['s-choose', 's-preview', 's-run', 's-done'].forEach((x) => ($(`#${x}`).hidden = x !== id));
     const mode = () => box.querySelector('input[name="mode"]:checked').value;
-    const updateWhere = () => {
+    const options = (extra = {}) => ({
+      site,
+      mode: mode(),
+      speed: $('#d-speed').value,
+      max: Number($('#d-max').value) || 50,
+      before: $('#d-before').value || null,
+      after: $('#d-after').value || null,
+      keep: $('#d-keep').value,
+      keepPinned: !$('#d-pinned') || $('#d-pinned').checked,
+      saveFirst: $('#d-save').checked,
+      ...extra,
+    });
+
+    // ---- step 1: choose
+    const updateChoose = () => {
       const req = R.requiredPage(site, mode(), me || 'you');
-      const ok = me && R.onRequiredPage(req);
+      const ok = !!me && R.onRequiredPage(req);
       const where = $('#where');
       where.textContent = '';
-      if (ok) {
-        where.appendChild(h('<span class="muted">✓ You are on the right page.</span>'));
-      } else if (req) {
-        const go = h('<button class="btn" type="button"></button>');
-        go.textContent = `Open ${req.label}`;
+      if (ok) where.appendChild(h('<span class="ok">✓ Ready on this page</span>'));
+      else if (req) {
+        const go = h('<button class="btn wide" type="button"></button>');
+        go.textContent = `Go to ${req.label}`;
         go.addEventListener('click', () => {
-          // Prefer the site's own link (no page reload, the panel stays open).
           const link = document.querySelector(`a[href="${req.path}"], a[href="${req.path}/"]`);
           if (link) {
             link.click();
-            setTimeout(updateStart, 1200);
+            setTimeout(updateChoose, 1200);
           } else location.assign(req.path);
         });
         where.appendChild(go);
       }
-      return ok;
+      $('#d-find').disabled = !ok;
+      const parts = [];
+      if ($('#d-before').value) parts.push(`before ${$('#d-before').value}`);
+      if ($('#d-after').value) parts.push(`after ${$('#d-after').value}`);
+      parts.push(`max ${Number($('#d-max').value) || 50}`);
+      $('#f-summary').textContent = `· ${parts.join(', ')}`;
     };
-    const updateStart = () => {
-      const dry = $('#d-dry').checked;
-      $('#confirm-row').hidden = dry;
-      const okPage = updateWhere();
-      const confirmed = dry || $('#d-confirm').value.trim() === 'DELETE';
-      $('#d-start').disabled = !okPage || !confirmed;
-      $('#d-start').className = dry ? 'btn' : 'btn danger';
-      $('#d-start').textContent = dry ? 'Start dry run' : 'Delete now';
-    };
-    box.querySelectorAll('input, select, textarea').forEach((i) => i.addEventListener('input', updateStart));
-    updateStart();
+    box.querySelectorAll('#s-choose input, #s-choose select, #s-choose textarea').forEach((i) => i.addEventListener('input', updateChoose));
+    updateChoose();
 
-    const log = (text) => {
-      const l = $('#d-log');
-      const line = document.createElement('div');
-      line.textContent = `${new Date().toLocaleTimeString()}  ${text}`;
-      l.prepend(line);
-      while (l.childElementCount > 200) l.lastElementChild.remove();
-    };
-
-    $('#d-start').addEventListener('click', async () => {
-      const dry = $('#d-dry').checked;
-      if (!dry && $('#d-confirm').value.trim() !== 'DELETE') return;
+    // ---- step 2: preview (a dry run that collects what it finds)
+    let found = [];
+    $('#d-find').addEventListener('click', async () => {
       const signal = A.createSignal();
       state.del = { signal };
-      $('#d-start').disabled = true;
-      $('#d-pause').hidden = false;
-      $('#d-stop').hidden = false;
-      $('#d-pause').textContent = 'Pause';
-      $('#d-pause').onclick = () => {
+      $('#d-find').disabled = true;
+      $('#d-find').textContent = 'Looking…';
+      found = [];
+      const skipped = {};
+      try {
+        await R.run(options({ dryRun: true }), signal, (e) => {
+          if (e.type === 'item') {
+            found.push(e);
+            $('#d-find').textContent = `Looking… ${found.length} found`;
+          } else if (e.type === 'skip') skipped[e.reason] = (skipped[e.reason] || 0) + 1;
+        });
+      } catch (err) {
+        $('#where').textContent = err.message || String(err);
+      }
+      $('#d-find').textContent = 'Find what to delete';
+      $('#d-find').disabled = false;
+      window.scrollTo({ top: 0 });
+      if (!found.length && !Object.keys(skipped).length) return;
+      renderPreview(skipped);
+      show('s-preview');
+    });
+
+    function renderPreview(skipped) {
+      const m = mode();
+      $('#p-count').textContent = found.length;
+      $('#p-label').textContent = found.length === 1 ? `${NOUNS[site][m][0]} will be deleted` : `${NOUNS[site][m][1]} will be deleted`;
+      const kept = Object.entries(skipped).map(([r, n]) => `${n} ${SKIP_TEXT[r] || r}`);
+      $('#p-kept').textContent = kept.length ? `Kept: ${kept.join(' · ')}` : '';
+      const grid = $('#p-thumbs');
+      grid.textContent = '';
+      for (const f of found.slice(0, 60)) {
+        const a = document.createElement('a');
+        a.className = 'tile';
+        if (f.url) {
+          a.href = f.url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+        }
+        a.title = f.text || f.id;
+        if (f.thumb) {
+          const img = document.createElement('img');
+          img.src = f.thumb;
+          img.alt = '';
+          img.referrerPolicy = 'no-referrer';
+          a.appendChild(img);
+        } else {
+          a.classList.add('text');
+          a.textContent = f.text || 'Post';
+        }
+        grid.appendChild(a);
+      }
+      if (found.length > 60) grid.appendChild(h(`<span class="tile more">+${found.length - 60}</span>`));
+      $('#d-confirm').value = '';
+      $('#p-confirm').hidden = !found.length;
+      const go = $('#p-go');
+      go.hidden = !found.length;
+      go.textContent = `Delete ${noun(found.length, m)}`;
+      go.disabled = true;
+    }
+    $('#d-confirm').addEventListener('input', () => ($('#p-go').disabled = $('#d-confirm').value.trim().toUpperCase() !== 'DELETE'));
+    $('#p-back').addEventListener('click', () => show('s-choose'));
+
+    // ---- step 3: delete exactly what was previewed
+    $('#p-go').addEventListener('click', async () => {
+      if ($('#d-confirm').value.trim().toUpperCase() !== 'DELETE' || !found.length) return;
+      const m = mode();
+      const total = found.length;
+      const byId = new Map(found.map((f) => [f.id, f]));
+      const failed = [];
+      let done = 0;
+      const started = Date.now();
+      const signal = A.createSignal();
+      state.del = { signal };
+      show('s-run');
+      $('#r-bar').style.width = '0%';
+      $('#r-count').textContent = `0 of ${total}`;
+      $('#r-eta').textContent = '';
+      $('#r-pause').textContent = 'Pause';
+      $('#r-pause').onclick = () => {
         if (signal.paused) {
           signal.resume();
-          $('#d-pause').textContent = 'Pause';
+          $('#r-pause').textContent = 'Pause';
+          $('#r-title').textContent = 'Deleting…';
         } else {
           signal.pause();
-          $('#d-pause').textContent = 'Resume';
+          $('#r-pause').textContent = 'Resume';
+          $('#r-title').textContent = 'Paused';
         }
       };
-      $('#d-stop').onclick = () => signal.stop();
-      $('#d-count').textContent = '0';
-      $('#d-sub').textContent = dry ? 'would be deleted' : 'deleted';
-      log(dry ? 'Dry run started — nothing will be deleted.' : 'Deleting…');
+      $('#r-stop').onclick = () => signal.stop();
+      const setNow = (e) => {
+        const thumb = $('#r-thumb');
+        thumb.hidden = !e.thumb;
+        if (e.thumb) thumb.src = e.thumb;
+        $('#r-sub').textContent = e.text || '';
+      };
+      let stoppedReason = '';
       try {
-        await R.run(
-          {
-            site,
-            mode: mode(),
-            dryRun: dry,
-            speed: $('#d-speed').value,
-            max: Number($('#d-max').value) || 50,
-            before: $('#d-before').value || null,
-            after: $('#d-after').value || null,
-            keep: $('#d-keep').value,
-            keepPinned: !$('#d-pinned') || $('#d-pinned').checked,
-            saveFirst: $('#d-save').checked,
-          },
-          signal,
-          (e) => {
-            if (e.type === 'item') {
-              $('#d-count').textContent = String(e.done);
-              log(`${e.dryRun ? 'would delete' : 'deleted'} ${e.id || ''}`);
-            } else if (e.type === 'skip') log(`skipped ${e.id || ''} (${e.reason})`);
-            else if (e.type === 'error') log(`error on ${e.id || ''}: ${e.message}`);
-            else if (e.type === 'rest') log(`resting ${Math.round(e.ms / 1000)}s to stay under the site's limits…`);
-            else if (e.type === 'stopped') log(e.reason);
-            else if (e.type === 'done') log(`Finished: ${e.done} ${e.dryRun ? 'would be deleted' : 'deleted'}.`);
+        await R.run(options({ dryRun: false, only: new Set(byId.keys()), max: total }), signal, (e) => {
+          if (e.type === 'working') {
+            if (!signal.paused) $('#r-title').textContent = `Deleting ${done + 1} of ${total}…`;
+            setNow(e);
+          } else if (e.type === 'item') {
+            done = e.done;
+            $('#r-bar').style.width = `${Math.round((done / total) * 100)}%`;
+            $('#r-count').textContent = `${done} of ${total} deleted`;
+            const per = (Date.now() - started) / done;
+            const left = Math.round((per * (total - done)) / 1000);
+            $('#r-eta').textContent = total <= done ? '' : left < 5 ? 'almost done' : `about ${left < 60 ? `${left}s` : `${Math.ceil(left / 60)} min`} left`;
+          } else if (e.type === 'error') {
+            failed.push({ ...(byId.get(e.id) || {}), id: e.id, message: e.message });
+          } else if (e.type === 'rest') {
+            $('#r-title').textContent = 'Short pause so the site doesn’t slow you down…';
+          } else if (e.type === 'stopped') {
+            stoppedReason = e.reason;
           }
-        );
+        });
       } catch (err) {
-        log(`Stopped: ${err.message || err}`);
-      } finally {
-        $('#d-pause').hidden = true;
-        $('#d-stop').hidden = true;
-        $('#d-confirm').value = '';
-        updateStart();
+        stoppedReason = err.message || String(err);
       }
+
+      // ---- result
+      show('s-done');
+      const ok = done > 0 && !failed.length && done === total;
+      $('#d-icon').textContent = ok ? '✓' : done ? '!' : '×';
+      $('#d-icon').className = `done-icon ${ok ? 'good' : 'warn'}`;
+      $('#d-title').textContent = done ? `${noun(done, m)} deleted` : 'Nothing was deleted';
+      const notes = [];
+      if (signal.stopped && done < total && !stoppedReason) notes.push('You stopped it.');
+      if (stoppedReason) notes.push(stoppedReason);
+      const missing = total - done - failed.length;
+      if (missing > 0 && !signal.stopped && !stoppedReason) notes.push(`${missing} couldn't be found on the page anymore.`);
+      $('#d-sub').textContent = notes.join(' ');
+      const list = $('#d-failed');
+      list.textContent = '';
+      if (failed.length) {
+        list.appendChild(h(`<p class="muted">${failed.length} couldn't be deleted. Open them to delete by hand:</p>`));
+        for (const f of failed.slice(0, 10)) {
+          const a = document.createElement('a');
+          a.className = 'fail';
+          a.href = f.url || '#';
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = f.text || f.id;
+          list.appendChild(a);
+        }
+      }
+      $('#d-again').onclick = () => show('s-choose');
     });
   }
 
