@@ -1,0 +1,88 @@
+# Chrome Web Store listing (copy and paste)
+
+## Name (from manifest, 50/75 chars)
+Pluck – Instagram Reels & Twitter Video Downloader
+
+## Summary (from manifest, 128/132 chars)
+Download Instagram reels, stories, posts and Twitter/X videos & GIFs in HD with one click. Plus Threads, LinkedIn and bulk save.
+
+## Category
+Tools  (second choice: Social & Communication)
+
+## Language
+English
+
+## Description (paste into "Description")
+
+Pluck downloads Instagram reels, stories, highlights and posts, and Twitter/X videos and GIFs, in the original HD quality with one click. It also works on Threads and LinkedIn. No sign-up, no watermark, no ads, no data collected.
+
+★ HOW IT WORKS
+1. Open Instagram or X (Twitter).
+2. Hover any reel, story, photo, video or GIF.
+3. Click Download. Done.
+
+★ INSTAGRAM DOWNLOADER
+• Download Instagram reels as MP4 in full quality
+• Save Instagram stories and highlights
+• Download posts and carousels: one photo or all of them
+• Works on profiles, the feed, reels and open posts
+
+★ TWITTER / X VIDEO DOWNLOADER
+• Download Twitter videos and GIFs as MP4 at the highest bitrate
+• Save photos at original size
+• No X Premium needed
+
+★ THREADS & LINKEDIN
+• Download videos and images from Threads and LinkedIn posts
+
+★ VIDEO SPEED CONTROL
+• − / + buttons on every video: watch from 0.25× to 3×
+
+★ BULK DOWNLOAD
+• Save a whole profile, all stories or every highlight at once
+• Sort by most viewed or most liked and keep just the top ones
+• Filter by photos or videos and by date
+
+★ BULK DELETE (your own account)
+• Delete your X posts, replies, reposts and likes
+• Delete your Instagram posts, reels and stories
+• Filter by date, least viewed or least liked; preview before deleting
+• Pinned posts are protected; stop at any time
+
+★ PRIVATE BY DESIGN
+• Runs entirely in your browser: no servers, no analytics, no account
+• Open source (MIT): https://github.com/wenayy/Pluck
+
+★ KEYBOARD SHORTCUTS
+• Alt+Shift+D: download what's under the pointer
+• Alt+Shift+A: download every item of the post
+• Alt+Shift+B: open bulk download
+
+Website & FAQ: https://wenayy.github.io/Pluck/
+Support the project: https://buymeacoffee.com/wenayy
+
+Pluck is not affiliated with Instagram, Meta, X, Threads or LinkedIn. Please download only content you have the right to save.
+
+## URLs
+- Homepage: https://wenayy.github.io/Pluck/
+- Support: https://github.com/wenayy/Pluck/issues
+- Privacy policy: https://wenayy.github.io/Pluck/privacy.html
+
+## Privacy practices tab
+- Single purpose: "Download photos and videos from Instagram, X, Threads and LinkedIn, and help users manage (bulk download or delete) their own posts on those sites."
+- downloads: "Saves the photos and videos the user chooses to their computer."
+- storage: "Keeps the user's settings and download history on their own device."
+- contextMenus: "Adds a 'Download with Pluck' item to the right-click menu."
+- Host permissions (instagram.com, x.com, twitter.com, threads, linkedin.com, cdn.syndication.twimg.com): "Shows the download button on these sites and finds the media files on the page the user is viewing; the syndication host gives the video file address for X posts."
+- Remote code: No.
+- Data usage: tick nothing. Certify: does not sell data, does not use or transfer data for unrelated purposes, not for creditworthiness.
+
+## Screenshots (1280×800, 5 recommended)
+1. Hovering an Instagram reel with the Download button visible. Caption: "Download Instagram reels in one click"
+2. An X video with the Download button and the − / + speed control. Caption: "Twitter/X videos & GIFs in HD"
+3. An Instagram story being saved. Caption: "Stories and highlights too"
+4. The Bulk download panel sorted by Most viewed. Caption: "Save a whole profile, top viewed first"
+5. The Clean up panel preview. Caption: "Bulk delete your own posts, safely"
+
+## Small promo tile (440×280)
+Icon on the left, text: "Reels & Twitter videos. One click."

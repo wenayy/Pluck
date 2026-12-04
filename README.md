@@ -1,27 +1,35 @@
-# Twitter Instagram Video & Reels Downloader – Pluck
+# Pluck – Instagram Reels & Twitter Video Downloader
 
-**Free Chrome extension to download Twitter/X videos and GIFs, Instagram reels, stories, highlights and posts, Threads and LinkedIn videos in HD, in one click.** No login to a third-party site, no watermark, no upload: everything runs in your browser.
+**Pluck is a free Chrome extension that downloads Instagram reels, stories, highlights and posts, and Twitter/X videos and GIFs, in the original HD quality with one click.** It also works on Threads and LinkedIn. No sign-up, no watermark, no data collected: everything runs in your browser.
 
-[☕ Buy me a coffee](https://buymeacoffee.com/wenayy)
+[Website & FAQ](https://wenayy.github.io/Pluck/) · [Privacy](https://wenayy.github.io/Pluck/privacy.html) · [☕ Buy me a coffee](https://buymeacoffee.com/wenayy)
 
-## What it does
+## Features
 
-- **Twitter / X video downloader:** save videos and GIFs (as MP4) at the highest bitrate, and photos at original size. No X Premium needed.
-- **Instagram downloader:** reels, posts, carousels, stories and highlights in full quality.
-- **Threads and LinkedIn video downloader.**
-- **Video speed control:** − / + buttons to play any video at 0.25×–3×.
+- **Instagram downloader:** reels, posts, carousels (one item or all), stories and highlights in full quality.
+- **Twitter / X video downloader:** videos and GIFs as MP4 at the highest bitrate, photos at original size. No X Premium needed.
+- **Threads and LinkedIn:** videos and images.
+- **Video speed control:** − / + buttons on videos, 0.25× to 3×.
 - **Bulk download:** a whole profile, all stories or highlights, sorted by most viewed or most liked.
-- **Bulk delete (your own account):** clean up old X posts, replies, reposts and likes, and Instagram posts and stories.
+- **Bulk delete (your own account):** X posts, replies, reposts and likes; Instagram posts, reels and stories. Preview first, keep pinned posts, stop any time.
+
+## How do I download an Instagram reel or a Twitter video?
+
+1. Install Pluck in Chrome (Edge and Brave work too).
+2. Hover the reel, story, photo or video on instagram.com or x.com.
+3. Click **Download**. The file is saved in the best quality the site serves.
 
 ## FAQ
 
-**How do I download a video from Twitter/X?** Install Pluck, hover the video and click the download button. The MP4 saves in the best quality X serves.
+**How do I download Instagram reels on a computer?** Install Pluck, open the reel on instagram.com, hover it and click Download. The MP4 is saved in original quality, without a watermark.
 
-**How do I download Instagram reels or stories?** Hover the reel or story and click Download. Carousels let you save one item or all of them.
+**How do I download a video from Twitter (X)?** Hover the video or GIF on x.com and click Download. Pluck saves the highest-bitrate MP4. You don't need X Premium.
 
-**Is it free and safe?** Yes. Pluck is open source (MIT), has no servers and collects no data.
+**Can I download Instagram stories and highlights?** Yes, one by one or all at once with Bulk download.
 
-**Can I delete all my tweets at once?** Yes. Open your profile, click the Pluck icon, then "Clean up my account". You choose what to delete and can preview it first.
+**Is Pluck free and safe?** Yes. It is open source (MIT), has no servers, needs no account and collects no data.
+
+**Can I delete all my tweets or Instagram posts at once?** Yes, for your own account, with filters (date, least viewed, least liked), a preview, pinned-post protection and a Stop button.
 
 ---
 
