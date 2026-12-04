@@ -65,32 +65,61 @@
     return (u.core && u.core.screen_name) || (u.legacy && u.legacy.screen_name) || '';
   }
 
+  /**
+   * One shape for a tweet, whichever way X sends it. The classic payload keeps
+   * everything under `legacy`; the newer one moves the text and date into
+   * `details`, the counters into `counts`, the media into `media_entities2`
+   * and marks replies with `reply_to_results`. Both are read here.
+   */
+  function tweetView(t) {
+    const legacy = t.legacy || {};
+    const details = t.details || {};
+    const counts = t.counts || {};
+    const num = (a, b) => (a != null ? a : b != null ? b : null);
+    const date = legacy.created_at ? Date.parse(legacy.created_at) : details.created_at_ms ? Number(details.created_at_ms) : null;
+    const media =
+      (legacy.extended_entities && legacy.extended_entities.media) ||
+      (Array.isArray(t.media_entities2) && t.media_entities2.length ? t.media_entities2 : null) ||
+      (legacy.entities && legacy.entities.media) ||
+      [];
+    return {
+      id: t.rest_id || legacy.id_str || null,
+      text: legacy.full_text != null ? legacy.full_text : details.full_text != null ? details.full_text : '',
+      hasText: 'full_text' in legacy || 'full_text' in details,
+      date: Number.isFinite(date) ? date : null,
+      reply: !!(legacy.in_reply_to_status_id_str || t.reply_to_results || t.reply_to_user_results),
+      likes: num(legacy.favorite_count, counts.favorite_count),
+      comments: num(legacy.reply_count, counts.reply_count),
+      views: t.views && t.views.count != null ? Number(t.views.count) : null,
+      repost: (legacy.retweeted_status_result || t.retweeted_status_result || {}).result || null,
+      media,
+    };
+  }
+
   /** Normalize a GraphQL Tweet result. */
   function postFromGraphql(result, source) {
     if (!result) return null;
     if (result.__typename === 'TweetWithVisibilityResults' && result.tweet) result = result.tweet;
-    const legacy = result.legacy;
-    if (!legacy) return null;
+    if (!result.legacy && !result.details) return null;
+    const v = tweetView(result);
     // A repost: the media belongs to the original tweet; remember who reposted it.
-    const inner = legacy.retweeted_status_result && legacy.retweeted_status_result.result;
-    if (inner) {
-      const p = postFromGraphql(inner, source);
+    if (v.repost) {
+      const p = postFromGraphql(v.repost, source);
       if (p) p.repostedBy = screenNameOf(result);
       return p;
     }
-    const media = (legacy.extended_entities && legacy.extended_entities.media) || (legacy.entities && legacy.entities.media) || [];
-    const items = media.map(itemFromMedia).filter(Boolean);
-    if (!items.length) return null;
+    const items = v.media.map(itemFromMedia).filter(Boolean);
+    if (!items.length || !v.id) return null;
     return U.makePost({
       site: 'x',
-      id: result.rest_id || legacy.id_str,
+      id: v.id,
       author: screenNameOf(result),
-      reply: !!legacy.in_reply_to_status_id_str,
-      views: result.views && result.views.count != null ? Number(result.views.count) : null,
-      likes: legacy.favorite_count != null ? legacy.favorite_count : null,
-      comments: legacy.reply_count != null ? legacy.reply_count : null,
-      caption: legacy.full_text || '',
-      takenAt: legacy.created_at ? Date.parse(legacy.created_at) : null,
+      reply: v.reply,
+      views: v.views,
+      likes: v.likes,
+      comments: v.comments,
+      caption: v.text,
+      takenAt: v.date,
       items,
       source,
     });
@@ -116,7 +145,7 @@
   function extractPosts(json, source) {
     const posts = [];
     U.walk(json, (o) => {
-      if (o.legacy && (o.rest_id || o.legacy.id_str) && (o.__typename === 'Tweet' || o.legacy.extended_entities || o.legacy.entities)) {
+      if ((o.legacy || o.details) && (o.rest_id || (o.legacy && o.legacy.id_str)) && (o.__typename === 'Tweet' || o.media_entities2 || (o.legacy && (o.legacy.extended_entities || o.legacy.entities)))) {
         const p = postFromGraphql(o, source);
         if (p) posts.push(p);
       } else if (o.__typename === 'TweetWithVisibilityResults' && o.tweet) {
@@ -140,16 +169,10 @@
     const out = [];
     U.walk(json, (o) => {
       const t = o.__typename === 'TweetWithVisibilityResults' && o.tweet ? o.tweet : o;
-      const legacy = t.legacy;
-      if (!legacy || !(t.rest_id || legacy.id_str) || !('full_text' in legacy || 'created_at' in legacy)) return false;
-      out.push({
-        id: String(t.rest_id || legacy.id_str),
-        reply: !!legacy.in_reply_to_status_id_str,
-        takenAt: legacy.created_at ? Date.parse(legacy.created_at) : null,
-        author: screenNameOf(t),
-        likes: legacy.favorite_count != null ? legacy.favorite_count : null,
-        views: t.views && t.views.count != null ? Number(t.views.count) : null,
-      });
+      if (!t.legacy && !t.details) return false;
+      const v = tweetView(t);
+      if (!v.id || !v.hasText) return false;
+      out.push({ id: String(v.id), reply: v.reply, takenAt: v.date, author: screenNameOf(t), likes: v.likes, views: v.views });
       return false;
     });
     return out;

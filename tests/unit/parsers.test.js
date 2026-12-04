@@ -174,3 +174,19 @@ test('instagram reels grid: video without file address stays a video, with views
   assert.equal(U.compactNumber(5026384), '5M');
   assert.equal(U.compactNumber(1534), '1.5K');
 });
+
+test('x: the newer payload (text in details, counts, media_entities2, reply_to_results)', () => {
+  const x = require('../../src/shared/parsers/x.js');
+  const json = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../fixtures/x-timeline-2026.json'), 'utf8'));
+  const meta = x.extractTweetMeta(json);
+  assert.deepEqual(meta.map((m) => m.id), ['101', '102', '103', '104']);
+  assert.equal(meta[0].author, 'tester');
+  assert.equal(meta[1].likes, 9);
+  assert.equal(meta[0].takenAt, 1788100664000);
+  assert.deepEqual(meta.map((m) => m.reply), [false, false, false, true]);
+  const posts = x.extractPosts(json, 'test');
+  assert.deepEqual(posts.map((p) => p.id), ['102', '103']);
+  assert.match(posts[0].items[0].url, /name=orig/);
+  assert.match(posts[1].items[0].url, /hi\.mp4$/);
+  assert.equal(posts[0].caption, 'a photo');
+});
