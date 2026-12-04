@@ -456,6 +456,17 @@ def main():
         page3.mouse.move(box['x'] + 120, box['y'] + 110)
         btn = wait(lambda: button_box(page3))
         check('linkedin: button appears on a blob video', btn)
+        U = "document.querySelector('pluck-ui').shadowRoot"
+        shown = page3.evaluate(f"() => {U}.querySelector('.speed').classList.contains('show')")
+        page3.evaluate(f"() => {{ {U}.querySelector('.faster').click(); {U}.querySelector('.faster').click(); }}")
+        rate = page3.evaluate("document.querySelector('#vid').playbackRate")
+        label = page3.evaluate(f"() => {U}.querySelector('.rate').textContent")
+        check('speed: − 1× + shows on videos and + speeds up', shown and rate == 1.5 and label == '1.5×', f'{shown} {rate} {label}')
+        h = page3.evaluate(f"() => {U}.querySelector('.group').getBoundingClientRect().height")
+        check('download button is compact (28px)', h <= 30, str(h))
+        page3.screenshot(path=str(OUT / 'speed.png'), clip={'x': box['x'] + 250, 'y': box['y'], 'width': 260, 'height': 70})
+        page3.evaluate(f"() => {U}.querySelector('.rate').click()")
+        check('speed: tapping the number resets to 1×', page3.evaluate("document.querySelector('#vid').playbackRate") == 1)
         if btn:
             page3.mouse.move(btn['x'], btn['y'])
             page3.mouse.click(btn['x'], btn['y'])
