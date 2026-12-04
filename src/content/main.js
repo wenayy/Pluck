@@ -23,6 +23,25 @@
   if (!adapter) return;
 
   let settings = { enabled: true, showButton: true, sites: {} };
+
+  // When Pluck is updated or reloaded, Chrome cuts this old copy of the script
+  // off from the extension ("Extension context invalidated"). Detect that,
+  // switch this copy off quietly, and ask once for a page reload.
+  let retired = false;
+  function alive() {
+    try {
+      return !!(chrome.runtime && chrome.runtime.id);
+    } catch (_) {
+      return false;
+    }
+  }
+  function retire() {
+    if (retired) return;
+    retired = true;
+    ui.hide();
+    ui.toast('Pluck was updated. Reload this page to keep using it.');
+  }
+  const isGone = (err) => !alive() || /context invalidated|receiving end does not exist/i.test(String((err && err.message) || err));
   const stats = { responses: 0, ssr: 0, posts: 0 };
 
   // ---------------------------------------------------------------- settings
@@ -231,6 +250,8 @@
 
   let lastTarget = null;
   function onPointer(e) {
+    if (retired) return;
+    if (!alive()) return retire();
     lastPoint = { x: e.clientX, y: e.clientY };
     // Same element under the pointer as last time: nothing to recompute.
     if (e.target === lastTarget && current && current.el.isConnected) return;
@@ -325,6 +346,7 @@
       // The button turns into a check only when Chrome reports the file finished.
     } catch (err) {
       ui.setState('idle');
+      if (isGone(err)) return retire();
       ui.toast(`Could not download: ${err.message || err}`, 'error');
     }
   }
