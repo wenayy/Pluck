@@ -84,6 +84,16 @@
     .sortrow { justify-content: space-between; }
     .sortrow input { width: 64px; }
     .empty-state p { margin: 0 0 6px; }
+    .q { font-weight: 700; margin: 12px 0 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips label { cursor: pointer; }
+    .chips input { position: absolute; opacity: 0; pointer-events: none; }
+    .chips span { display: inline-block; padding: 6px 10px; border-radius: 99px; border: 1px solid #3a3a44; color: #c9c9d1; font-size: 12px; font-weight: 600; }
+    .chips input:checked + span { background: #3a2427; border-color: #e5484d; color: #fff; }
+    .chips input:focus-visible + span { outline: 2px solid #8a7dff; outline-offset: 1px; }
+    .range { margin-top: 8px; gap: 10px; }
+    .chips + .filters, .range + .q { margin-top: 12px; }
+    .sentence { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: #17171a; border-left: 3px solid #e5484d; font-weight: 600; line-height: 1.45; }
     .confirm { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
     .confirm input { font-weight: 700; letter-spacing: .08em; }
     .actions { display: flex; gap: 8px; }
@@ -413,16 +423,35 @@
             ${modes.map(([v, l], i) => `<label><input type="radio" name="mode" value="${v}" ${i === 0 ? 'checked' : ''}><span>${l}</span></label>`).join('')}
           </div>
           <div id="where" class="where"></div>
+          <div class="q">Which ones?</div>
+          <div class="chips" role="radiogroup" aria-label="Which ones">
+            <label><input type="radio" name="age" value="all" checked><span>All of them</span></label>
+            <label><input type="radio" name="age" value="30"><span>Older than 1 month</span></label>
+            <label><input type="radio" name="age" value="90"><span>Older than 3 months</span></label>
+            <label><input type="radio" name="age" value="180"><span>Older than 6 months</span></label>
+            <label><input type="radio" name="age" value="365"><span>Older than 1 year</span></label>
+            <label><input type="radio" name="age" value="range"><span>Between two dates…</span></label>
+          </div>
+          <div class="row range" id="range" hidden>
+            <label>From <input type="date" id="d-from"></label>
+            <label>to <input type="date" id="d-to"></label>
+          </div>
+          <div class="q">How many at most?</div>
+          <div class="chips" role="radiogroup" aria-label="How many at most">
+            <label><input type="radio" name="cap" value="10"><span>10</span></label>
+            <label><input type="radio" name="cap" value="50" checked><span>50</span></label>
+            <label><input type="radio" name="cap" value="200"><span>200</span></label>
+            <label><input type="radio" name="cap" value="10000"><span>No limit</span></label>
+          </div>
           <details class="filters">
-            <summary>Filters <span id="f-summary" class="muted"></span></summary>
-            <div class="row"><label>Only before <input type="date" id="d-before"></label></div>
-            <div class="row"><label>Only after <input type="date" id="d-after"></label></div>
-            <div class="row"><label>At most <input type="number" id="d-max" min="1" max="10000" value="50"></label></div>
-            <label class="block">Never delete <span class="muted">(paste links, one per line)</span><textarea id="d-keep"></textarea></label>
+            <summary>Protect some posts <span id="f-summary" class="muted"></span></summary>
+            <label class="block">Never delete these <span class="muted">— paste their links, one per line</span>
+              <textarea id="d-keep" placeholder="${site === 'x' ? 'https://x.com/you/status/1234567890123' : 'https://www.instagram.com/p/AbCdEfGhIjK/'}"></textarea></label>
             ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="d-pinned" checked> Keep my pinned post</label></div>' : ''}
-            <div class="row"><label><input type="checkbox" id="d-save"> Save a copy of the media first</label></div>
+            <div class="row"><label><input type="checkbox" id="d-save"> Download a copy before deleting</label></div>
             <div class="row"><label>Speed <select id="d-speed"><option value="safe" selected>Safe (recommended)</option><option value="normal">Faster</option></select></label></div>
           </details>
+          <p class="sentence" id="sentence"></p>
           <button class="btn primary wide" id="d-find" type="button">Find what to delete</button>
           <p class="hint muted">Nothing is deleted at this step. You will see a preview first.</p>
         </section>
@@ -463,15 +492,61 @@
     );
     $('#me').textContent = me ? `@${me}` : 'Not detected — open your own profile';
 
+    const pick = (name) => box.querySelector(`input[name="${name}"]:checked`).value;
+    const cap = () => Number(pick('cap')) || 50;
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const nice = (v) => new Date(`${v}T00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    /** Turn the plain choice into the engine's date limits (before is exclusive). */
+    const dateRange = () => {
+      const age = pick('age');
+      if (age === 'all') return { before: null, after: null };
+      if (age === 'range') {
+        const from = $('#d-from').value || null;
+        const to = $('#d-to').value;
+        let before = null;
+        if (to) {
+          const d = new Date(`${to}T00:00`);
+          d.setDate(d.getDate() + 1);
+          before = iso(d);
+        }
+        return { after: from, before };
+      }
+      const d = new Date();
+      d.setDate(d.getDate() - Number(age));
+      return { before: iso(d), after: null };
+    };
+    /** One plain sentence that says exactly what will happen. */
+    const sentence = () => {
+      const m = mode();
+      const what = { posts: site === 'x' ? 'posts and replies' : 'posts and reels', reposts: 'reposts', likes: 'likes', stories: 'stories' }[m];
+      const age = pick('age');
+      let when = '';
+      if (age === 'range') {
+        const f = $('#d-from').value;
+        const t = $('#d-to').value;
+        when = f && t ? ` from ${nice(f)} to ${nice(t)}` : f ? ` from ${nice(f)} onward` : t ? ` up to ${nice(t)}` : '';
+      } else if (age !== 'all') {
+        const label = { 30: '1 month', 90: '3 months', 180: '6 months', 365: '1 year' }[age];
+        when = ` older than ${label} (before ${nice(dateRange().before)})`;
+      }
+      const n = cap();
+      const limit = n >= 10000 ? '' : `, ${n} at most`;
+      const keep = Pluck.bulk.remove.parseKeepList($('#d-keep').value).size;
+      const protect = [];
+      if (keep) protect.push(`${keep} you protected`);
+      if ($('#d-pinned') && $('#d-pinned').checked && m === 'posts') protect.push('your pinned post');
+      const verb = m === 'likes' ? 'Unlike' : m === 'reposts' ? 'Undo' : 'Delete';
+      return `${verb} your ${what}${when}${limit}.${protect.length ? ` Keeps ${protect.join(' and ')}.` : ''}`;
+    };
+
     const show = (id) => ['s-choose', 's-preview', 's-run', 's-done'].forEach((x) => ($(`#${x}`).hidden = x !== id));
     const mode = () => box.querySelector('input[name="mode"]:checked').value;
     const options = (extra = {}) => ({
       site,
       mode: mode(),
       speed: $('#d-speed').value,
-      max: Number($('#d-max').value) || 50,
-      before: $('#d-before').value || null,
-      after: $('#d-after').value || null,
+      max: cap(),
+      ...dateRange(),
       keep: $('#d-keep').value,
       keepPinned: !$('#d-pinned') || $('#d-pinned').checked,
       saveFirst: $('#d-save').checked,
@@ -498,13 +573,15 @@
         where.appendChild(go);
       }
       $('#d-find').disabled = !ok;
-      const parts = [];
-      if ($('#d-before').value) parts.push(`before ${$('#d-before').value}`);
-      if ($('#d-after').value) parts.push(`after ${$('#d-after').value}`);
-      parts.push(`max ${Number($('#d-max').value) || 50}`);
-      $('#f-summary').textContent = `· ${parts.join(', ')}`;
+      $('#range').hidden = pick('age') !== 'range';
+      const keep = Pluck.bulk.remove.parseKeepList($('#d-keep').value).size;
+      $('#f-summary').textContent = keep ? `· ${keep} protected` : '';
+      $('#sentence').textContent = sentence();
     };
-    box.querySelectorAll('#s-choose input, #s-choose select, #s-choose textarea').forEach((i) => i.addEventListener('input', updateChoose));
+    box.querySelectorAll('#s-choose input, #s-choose select, #s-choose textarea').forEach((i) => {
+      i.addEventListener('input', updateChoose);
+      i.addEventListener('change', updateChoose);
+    });
     updateChoose();
 
     // ---- step 2: preview (a dry run that collects what it finds)

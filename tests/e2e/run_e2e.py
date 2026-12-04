@@ -459,7 +459,13 @@ def main():
         wait(lambda: page4.evaluate(f"() => !!{P}.querySelector('#d-find')"))
         page4.evaluate(f"""() => {{ const s = {P}; s.querySelector('.filters').open = true;
             const k = s.querySelector('#d-keep'); k.value = 'https://x.com/tester/status/1866000000000001004'; k.dispatchEvent(new Event('input')); }}""")
+        sent = page4.evaluate(f"() => {P}.querySelector('#sentence').textContent")
+        check('delete: plain sentence says what will happen', sent == 'Delete your posts and replies, 50 at most. Keeps 1 you protected and your pinned post.', sent)
+        page4.evaluate(f"""() => {{ const r = {P}.querySelector('input[name="age"][value="180"]'); r.checked = true; r.dispatchEvent(new Event('change')); }}""")
+        sent2 = page4.evaluate(f"() => {P}.querySelector('#sentence').textContent")
+        check('delete: "older than 6 months" choice explained with its date', 'older than 6 months (before ' in sent2, sent2)
         page4.screenshot(path=str(OUT / 'delete-1-choose.png'))
+        page4.evaluate(f"""() => {{ const r = {P}.querySelector('input[name="age"][value="all"]'); r.checked = true; r.dispatchEvent(new Event('change')); }}""")
         page4.evaluate(f"() => {P}.querySelector('#d-find').click()")
         prev = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-preview').hidden && {P}.querySelector('#p-count').textContent"), timeout=30)
         kept = page4.evaluate(f"() => {P}.querySelector('#p-kept').textContent")
