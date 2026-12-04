@@ -1,6 +1,9 @@
 'use strict';
 
 const $ = (sel) => document.querySelector(sel);
+const SAVE_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1zM5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1z"/></svg>';
+const DONE_ICON = '<svg viewBox="0 0 24 24"><path d="M9.5 16.2 5.8 12.5a1 1 0 1 0-1.4 1.4l4.4 4.4a1 1 0 0 0 1.4 0l9.4-9.4a1 1 0 1 0-1.4-1.4z"/></svg>';
+const SUPPORTED = /^https:\/\/([^/]+\.)?(instagram\.com|threads\.(com|net)|x\.com|twitter\.com|linkedin\.com)\//;
 
 function el(tag, props = {}, kids = []) {
   const n = document.createElement(tag);
@@ -12,74 +15,125 @@ function el(tag, props = {}, kids = []) {
 function summary(post) {
   const v = post.items.filter((i) => i.type === 'video').length;
   const p = post.items.length - v;
-  const parts = [];
-  if (v) parts.push(`${v} video${v > 1 ? 's' : ''}`);
-  if (p) parts.push(`${p} photo${p > 1 ? 's' : ''}`);
-  return parts.join(' · ');
+  return [v && `${v} video${v > 1 ? 's' : ''}`, p && `${p} photo${p > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
 }
 
-function render(tabId, data) {
-  $('#site').textContent = data.label;
-  $('#site').hidden = false;
-  $('#found').hidden = false;
-  $('#bulk').hidden = false;
-  $('#openPanel').onclick = async () => {
-    await chrome.tabs.sendMessage(tabId, { type: 'open-panel' }).catch(() => {});
-    window.close();
-  };
+function setStatus(kind, text) {
+  $('#status').className = `status ${kind}`;
+  $('#statusText').textContent = text;
+}
+
+async function openTool(tabId, mode) {
+  await chrome.tabs.sendMessage(tabId, { type: 'open-panel', mode }).catch(() => {});
+  window.close();
+}
+
+function renderSite(tabId, data) {
+  $('#onSite').hidden = false;
+  const chip = $('#siteChip');
+  chip.textContent = data.label;
+  chip.className = `chip ${data.site}`;
+
+  const target = data.target || { kind: 'none' };
+  $('#pageLabel').textContent = target.kind !== 'none' ? target.label : data.page ? 'Open post' : 'Feed';
+
+  const posts = data.posts || [];
+  $('#statPosts').textContent = posts.length;
+  $('#statFiles').textContent = posts.reduce((n, p) => n + p.items.length, 0);
+  $('#statVideos').textContent = posts.reduce((n, p) => n + p.items.filter((i) => i.type === 'video').length, 0);
+
+  // Bulk download and bulk delete are two different tools with two different buttons.
+  $('#dlHint').textContent = target.kind === 'none' ? 'Open a profile, story or highlight first' : `Everything from ${target.label}`;
+  $('#toolDownload').onclick = () => openTool(tabId, 'download');
+  if (data.canDelete) {
+    $('#toolDelete').hidden = false;
+    $('#delHint').textContent = data.site === 'x' ? 'Delete your posts, replies, reposts or likes' : 'Delete your posts, reels or stories';
+    $('#toolDelete').onclick = () => openTool(tabId, 'delete');
+  }
+
+  const pageId = data.page && data.page.id;
+  const isCurrent = (p) => !!pageId && (p.id === pageId || p.aliases.includes(pageId));
+  const sorted = posts.slice().sort((a, b) => isCurrent(b) - isCurrent(a));
   const list = $('#list');
   list.textContent = '';
-  let posts = data.posts || [];
-  const pageId = data.page && data.page.id;
-  if (pageId) {
-    posts = posts.slice().sort((a, b) => (b.id === pageId || b.aliases.includes(pageId)) - (a.id === pageId || a.aliases.includes(pageId)));
-  }
-  $('#count').textContent = posts.length ? `${posts.length} post${posts.length > 1 ? 's' : ''}` : '';
-  $('#none').hidden = posts.length > 0;
+  $('#none').hidden = sorted.length > 0;
+  $('#saveAll').hidden = sorted.length < 2;
+  $('#saveAll').onclick = async () => {
+    $('#saveAll').textContent = 'Saving…';
+    for (const p of sorted.slice(0, 40)) await chrome.tabs.sendMessage(tabId, { type: 'download-post', site: p.site, id: p.id }).catch(() => {});
+    $('#saveAll').textContent = 'Saved ✓';
+  };
 
-  for (const post of posts.slice(0, 40)) {
+  for (const post of sorted.slice(0, 40)) {
     const first = post.items[0];
     const thumb = el('img', { className: 'thumb', alt: '', referrerPolicy: 'no-referrer', loading: 'lazy' });
     if (first.thumb || first.type === 'image') thumb.src = first.thumb || first.url;
-    const isCurrent = pageId && (post.id === pageId || post.aliases.includes(pageId));
     const title = el('span', { className: 'title', textContent: post.author ? `@${post.author}` : post.id });
-    if (isCurrent) title.append(el('span', { className: 'badge', textContent: 'open now' }));
+    if (isCurrent(post)) title.append(el('span', { className: 'badge', textContent: 'open' }));
     const info = el('div', { className: 'info' }, [title, el('span', { className: 'sub', textContent: summary(post) + (post.caption ? ` — ${post.caption}` : '') })]);
-    const btn = el('button', { className: 'btn primary', type: 'button', textContent: post.items.length > 1 ? `Save ${post.items.length}` : 'Save' });
+    const label = post.items.length > 1 ? `Save all ${post.items.length}` : 'Save';
+    const btn = el('button', { className: 'save', type: 'button', title: label });
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = SAVE_ICON;
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      btn.textContent = 'Saving…';
-      try {
-        const res = await chrome.tabs.sendMessage(tabId, { type: 'download-post', site: post.site, id: post.id });
-        btn.textContent = res && res.ok ? 'Saved' : 'Failed';
-      } catch (_) {
-        btn.textContent = 'Failed';
-      }
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'download-post', site: post.site, id: post.id }).catch(() => null);
+      const ok = !!(res && res.ok);
+      btn.classList.toggle('done', ok);
+      btn.innerHTML = ok ? DONE_ICON : SAVE_ICON;
+      btn.disabled = false;
     });
-    list.append(el('li', { className: `row${isCurrent ? ' current' : ''}` }, [thumb, info, btn]));
+    list.append(el('li', { className: `row${isCurrent(post) ? ' current' : ''}` }, [thumb, info, btn]));
+  }
+}
+
+async function renderRecent() {
+  const { history = [] } = await chrome.storage.local.get('history');
+  if (!history.length) return;
+  $('#recentWrap').hidden = false;
+  $('#totalSaved').textContent = `${history.length} saved`;
+  const strip = $('#recent');
+  for (const h of history.slice(0, 8)) {
+    const node = h.thumb
+      ? el('img', { src: h.thumb, alt: '', referrerPolicy: 'no-referrer', title: h.filename })
+      : el('span', { className: 'ph', textContent: '▶', title: h.filename });
+    node.addEventListener('click', () => chrome.downloads.show(h.downloadId));
+    strip.append(node);
   }
 }
 
 async function init() {
+  $('#version').textContent = chrome.runtime.getManifest().version;
   const s = await chrome.storage.sync.get({ enabled: true });
   const toggle = $('#enabled');
   toggle.checked = s.enabled !== false;
-  toggle.addEventListener('change', () => chrome.storage.sync.set({ enabled: toggle.checked }));
+  toggle.addEventListener('change', () => {
+    chrome.storage.sync.set({ enabled: toggle.checked });
+    setStatus(toggle.checked ? '' : 'off', toggle.checked ? 'On' : 'Paused');
+  });
   $('#openOptions').addEventListener('click', (e) => {
     e.preventDefault();
     chrome.runtime.openOptionsPage();
   });
+  renderRecent();
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  try {
-    const data = await chrome.tabs.sendMessage(tab.id, { type: 'list' });
-    if (data && data.ok) return render(tab.id, data);
-  } catch (_) {
-    /* not a supported page, or the page was open before Pluck was installed */
+  const data = tab ? await chrome.tabs.sendMessage(tab.id, { type: 'list' }).catch(() => null) : null;
+  if (data && data.ok) {
+    setStatus(toggle.checked ? '' : 'off', toggle.checked ? `Active on ${data.label}` : 'Paused');
+    renderSite(tab.id, data);
+    return;
   }
-  $('#unsupported').hidden = false;
-  if (tab && /instagram\.com|threads\.(com|net)|x\.com|twitter\.com|linkedin\.com/.test(tab.url || '')) {
-    $('#unsupported').innerHTML = '<p><strong>Reload this tab once.</strong></p><p class="muted">Pages opened before Pluck was installed need one refresh.</p>';
+  $('#offSite').hidden = false;
+  if (tab && SUPPORTED.test(tab.url || '')) {
+    setStatus('idle', 'Needs a reload');
+    $('#reload').hidden = false;
+    $('#reloadBtn').onclick = () => {
+      chrome.tabs.reload(tab.id);
+      window.close();
+    };
+  } else {
+    setStatus(toggle.checked ? '' : 'off', toggle.checked ? 'Ready' : 'Paused');
   }
 }
 
