@@ -1,0 +1,308 @@
+"""
+End-to-end test: loads the real unpacked extension into Chrome and drives it
+on stand-in pages for Instagram and X. Every network request is answered
+locally (no real site is contacted), using the fixtures in tests/fixtures.
+
+It checks the whole chain:
+  page script loads JSON -> hook.js (page world) captures it -> content script
+  parses it -> hover shows the button -> click -> background saves the file
+  with chrome.downloads, at the best quality, with the right file name.
+
+Run: python3 tests/e2e/run_e2e.py   (needs Chrome / Chrome for Testing)
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import ssl
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+FIX = ROOT / 'tests' / 'fixtures'
+OUT = ROOT / 'tests' / 'e2e' / 'out'
+CHROME = os.environ.get('CHROME', shutil.which('google-chrome') or shutil.which('chromium') or '')
+
+PNG = bytes.fromhex(
+    '89504e470d0a1a0a0000000d4948445200000001000000010806000000'
+    '1f15c4890000000d49444154789c6300010000050001a5f645400000000049454e44ae426082'
+)
+MP4 = b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 64
+
+IG_HTML = """<!doctype html><html><head><title>Instagram</title></head><body>
+<main><article style="width:600px">
+  <header><a href="/carousel_owner/" role="link">carousel_owner</a></header>
+  <div style="position:relative">
+    <img id="photo" alt="photo" width="500" height="500"
+         src="https://scontent.cdninstagram.com/v/t51.2885-15/111_aaa_n.jpg?a=small" />
+    <div style="position:absolute;inset:0"></div>
+  </div>
+  <a href="/p/DgCarousel1/">2h</a>
+</article></main>
+<script>
+  // Like Instagram: the feed arrives later through an XHR to /graphql/query.
+  const x = new XMLHttpRequest();
+  x.open('POST', '/graphql/query');
+  x.onload = () => document.body.dataset.loaded = '1';
+  x.send('doc_id=1');
+</script></body></html>"""
+
+X_HTML = """<!doctype html><html><head><title>X</title></head><body>
+<main><article style="width:600px">
+  <a href="/space_photos">Space</a>
+  <a href="/space_photos/status/1866203389234266379/photo/2">
+    <img id="photo2" alt="Image" width="500" height="400"
+         src="https://pbs.twimg.com/media/GeAbCdEfGh2?format=png&name=small" />
+  </a>
+  <a href="/space_photos/status/1866203389234266379/analytics">stats</a>
+</article></main>
+<script>
+  // Like X: fetch from api.x.com right after start-up (a saved fetch reference).
+  const f = window.fetch;
+  setTimeout(() => f('https://api.x.com/graphql/abc123/TweetDetail?variables=%7B%7D').then(r => r.text()).then(() => document.body.dataset.loaded = '1'), 50);
+</script></body></html>"""
+
+
+def respond(url):
+    """(status, content type, body) for a requested URL."""
+    if url.startswith('https://www.instagram.com/graphql/query'):
+        return 200, 'application/json', (FIX / 'ig-feed-timeline.json').read_bytes()
+    if url.startswith('https://api.x.com/graphql/'):
+        return 200, 'application/json', (FIX / 'x-tweet-detail.json').read_bytes()
+    if url.startswith('https://www.instagram.com/'):
+        return 200, 'text/html', IG_HTML.encode()
+    if url.startswith('https://x.com/'):
+        return 200, 'text/html', X_HTML.encode()
+    if '.mp4' in url:
+        return 200, 'video/mp4', MP4
+    if any(h in url for h in ('cdninstagram.com', 'fbcdn.net', 'pbs.twimg.com')):
+        # Chrome fixes a file's extension to match the served type, so serve the real one.
+        jpeg = '.jpg' in url or 'format=jpg' in url
+        return 200, 'image/jpeg' if jpeg else 'image/png', PNG
+    return 204, 'text/plain', b''
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Stands in for every site: Chrome resolves all host names to this server."""
+
+    def _serve(self):
+        length = int(self.headers.get('content-length') or 0)
+        if length:
+            self.rfile.read(length)
+        url = f"https://{self.headers.get('host', '').split(':')[0]}{self.path}"
+        status, ctype, body = respond(url)
+        self.send_response(status)
+        self.send_header('content-type', ctype)
+        self.send_header('content-length', str(len(body)))
+        self.send_header('access-control-allow-origin', '*')
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    do_GET = do_POST = _serve
+
+    def log_message(self, *args):
+        pass
+
+
+def start_server(tmp):
+    cert, key = os.path.join(tmp, 'c.pem'), os.path.join(tmp, 'k.pem')
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=pluck-test', '-keyout', key, '-out', cert, '-days', '1'], check=True, capture_output=True)
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    srv.socket = tls.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def wait(pred, timeout=8.0, step=0.1):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = pred()
+        if v:
+            return v
+        time.sleep(step)
+    return None
+
+
+def downloads(sw):
+    return sw.evaluate("() => new Promise(r => chrome.downloads.search({}, r))")
+
+
+def button_box(page):
+    return page.evaluate("""() => {
+      const host = document.querySelector('pluck-ui');
+      if (!host || !host.shadowRoot) return null;
+      const g = host.shadowRoot.querySelector('.group.show .main');
+      if (!g) return null;
+      const r = g.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }""")
+
+
+def main():
+    shutil.rmtree(Path.home() / 'Downloads' / 'Pluck', ignore_errors=True)
+    if not CHROME:
+        print('SKIP: no Chrome found')
+        return 0
+    OUT.mkdir(parents=True, exist_ok=True)
+    results = []
+    profile = tempfile.mkdtemp(prefix='pluck-e2e-')
+    dl_dir = tempfile.mkdtemp(prefix='pluck-dl-')
+
+    def check(name, ok, detail=''):
+        results.append((name, bool(ok), detail))
+        print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail and not ok else ''))
+
+    srv = start_server(profile)
+    port = srv.server_address[1]
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            profile,
+            executable_path=CHROME,
+            headless=False,
+            accept_downloads=False,
+            viewport={'width': 1200, 'height': 900},
+            args=[
+                '--headless=new',
+                f'--disable-extensions-except={ROOT}',
+                f'--load-extension={ROOT}',
+                f'--host-resolver-rules=MAP * 127.0.0.1:{port}, EXCLUDE localhost',
+                '--ignore-certificate-errors',
+                '--no-proxy-server',
+                '--no-first-run',
+                '--no-default-browser-check',
+            ],
+        )
+        # Let Chrome's own download manager save files with the extension's names.
+        boot = ctx.pages[0] if ctx.pages else ctx.new_page()
+        ctx.new_cdp_session(boot).send('Browser.setDownloadBehavior', {'behavior': 'default'})
+        sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker', timeout=10000)
+        ext_id = sw.url.split('/')[2]
+        check('service worker started', ext_id)
+        # Do not open the settings tab on install during the test.
+        for pg in ctx.pages:
+            if pg.url.startswith('chrome-extension://'):
+                pg.close()
+        sw.evaluate("() => chrome.storage.sync.set({ template: 'Pluck/{site}/{author}_{id}_{index}' })")
+
+        # ---------------------------------------------------------- Instagram
+        page = ctx.new_page()
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto('https://www.instagram.com/', wait_until='domcontentloaded')
+        wait(lambda: page.evaluate("document.body.dataset.loaded === '1'"))
+        time.sleep(0.6)  # idle-time parsing
+        box = page.locator('#photo').bounding_box()
+        page.mouse.move(box['x'] + 200, box['y'] + 200)
+        page.mouse.move(box['x'] + 210, box['y'] + 210)
+        btn = wait(lambda: button_box(page))
+        check('instagram: button appears over a photo hidden under an overlay', btn)
+        label = page.evaluate("document.querySelector('pluck-ui').shadowRoot.querySelector('.count').textContent")
+        check('instagram: button shows the carousel size', label == '2', label)
+        page.screenshot(path=str(OUT / 'instagram-hover.png'))
+        if btn:
+            page.mouse.move(btn['x'], btn['y'])
+            page.mouse.click(btn['x'], btn['y'])
+            items = wait(lambda: (lambda d: d if d and all(x['filename'] for x in d) else None)(downloads(sw)))
+            got = [(d['url'], d['filename']) for d in (items or [])]
+            check('instagram: clicked photo saved (exactly that carousel item)', len(got) == 1 and '111_aaa_n.jpg' in got[0][0], str(got))
+            check('instagram: largest size chosen', got and 'a=1' in got[0][0], str(got))
+            check('instagram: file name from template', got and got[0][1].replace('\\', '/').endswith('Pluck/instagram/carousel_owner_DgCarousel1_1.jpg'), str(got))
+            # The ▾ menu -> "All 2 items" downloads the video at its best rendition.
+            more = page.evaluate("""() => { const b = document.querySelector('pluck-ui').shadowRoot.querySelector('.more').getBoundingClientRect(); return {x: b.left + b.width/2, y: b.top + b.height/2}; }""")
+            page.mouse.click(more['x'], more['y'])
+            time.sleep(0.4)
+            page.screenshot(path=str(OUT / 'instagram-menu.png'))
+            clicked = page.evaluate("""() => { const m = document.querySelector('pluck-ui').shadowRoot.querySelectorAll('.menu.show button');
+                const b = [...m].find(x => x.textContent.startsWith('All 2 items')); if (b) { b.click(); return true; } return false; }""")
+            check('instagram: menu offers "All 2 items"', clicked)
+            got2 = wait(lambda: (lambda d: d if len(d) >= 3 else None)(downloads(sw)))
+            urls = [d['url'] for d in (got2 or [])]
+            check('instagram: carousel video saved at highest quality', any(u.endswith('CCC_high.mp4') for u in urls), str(urls))
+        check('instagram: no page errors', not errors, '; '.join(errors))
+
+        # -------------------------------------------------------------------- X
+        page2 = ctx.new_page()
+        errors2 = []
+        page2.on('pageerror', lambda e: errors2.append(str(e)))
+        page2.goto('https://x.com/space_photos/status/1866203389234266379', wait_until='domcontentloaded')
+        wait(lambda: page2.evaluate("document.body.dataset.loaded === '1'"))
+        time.sleep(0.6)
+        before = len(downloads(sw))
+        box = page2.locator('#photo2').bounding_box()
+        page2.mouse.move(box['x'] + 100, box['y'] + 100)
+        page2.mouse.move(box['x'] + 110, box['y'] + 110)
+        btn = wait(lambda: button_box(page2))
+        check('x: button appears (new X markup, no data-testid)', btn)
+        if btn:
+            page2.mouse.move(btn['x'], btn['y'])
+            page2.mouse.click(btn['x'], btn['y'])
+            got = wait(lambda: (lambda d: d[: len(d) - before] if len(d) > before else None)(downloads(sw)))
+            newest = sorted(got or [], key=lambda d: d['id'])[-1:] if got else []
+            ok = newest and newest[0]['url'] == 'https://pbs.twimg.com/media/GeAbCdEfGh2?format=png&name=orig'
+            check('x: second photo saved at original size as PNG', ok, str([d['url'] for d in newest]))
+            check('x: file name', newest and newest[0]['filename'].replace('\\', '/').endswith('Pluck/x/space_photos_1866203389234266379_2.png'), str([d['filename'] for d in newest]))
+        page2.screenshot(path=str(OUT / 'x-hover.png'))
+        check('x: no page errors', not errors2, '; '.join(errors2))
+
+        # Keyboard command path: content script answers "download-current".
+        res = sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/*' });
+            return await chrome.tabs.sendMessage(t.id, { type: 'list' }); }""")
+        check('popup data: content script lists captured posts', res and res.get('ok') and len(res.get('posts', [])) >= 2, str(res and len(res.get('posts', []))))
+
+        # Bulk panel opens and finds the profile's media.
+        page2.goto('https://x.com/space_photos', wait_until='domcontentloaded')
+        wait(lambda: page2.evaluate("document.body.dataset.loaded === '1'"))
+        time.sleep(0.6)
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel' }); }""")
+        panel = wait(lambda: page2.evaluate("""() => { const h = document.querySelector('pluck-panel'); if (!h) return null;
+            const s = h.shadowRoot; return { target: s.querySelector('.target strong')?.textContent, count: s.querySelector('#dl-count')?.textContent }; }"""))
+        check('bulk panel: detects the profile', panel and panel['target'] == '@space_photos — posts', str(panel))
+        check('bulk panel: counts files already loaded', panel and panel['count'] == '2', str(panel))
+        page2.screenshot(path=str(OUT / 'bulk-panel.png'))
+        # Download all through the queue.
+        before = len(downloads(sw))
+        page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-go').click()")
+        done = wait(lambda: page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-sub').textContent.includes('of 2 saved') && document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-count').textContent === '2'"), timeout=10)
+        dbg = page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-sub').textContent + ' | ' + document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-count').textContent")
+        states = [(d['state'], d.get('error')) for d in downloads(sw)]
+        hist = sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history||[]).map(e => e.filename))")
+        check('bulk download: queue saves all files and reports progress', done and len(downloads(sw)) - before == 2, f'{dbg} {states} hist={hist}')
+
+        # Settings page renders history.
+        opt = ctx.new_page()
+        opt_err = []
+        opt.on('pageerror', lambda e: opt_err.append(str(e)))
+        opt.on('console', lambda m: m.type == 'error' and opt_err.append(m.text))
+        opt.goto(f'chrome-extension://{ext_id}/src/options/options.html')
+        n = wait(lambda: opt.evaluate("document.querySelectorAll('#history li').length"))
+        check('settings: download history listed', n and n >= 4, f'{n} {opt_err}')
+        preview = opt.evaluate("document.querySelector('#preview').textContent")
+        check('settings: file name preview', preview.startswith('Downloads/Pluck/instagram/natgeo_DfAWxdIFmVB_2'), preview)
+        opt.screenshot(path=str(OUT / 'settings.png'), full_page=True)
+
+        pop = ctx.new_page()
+        pop.goto(f'chrome-extension://{ext_id}/src/popup/popup.html')
+        time.sleep(0.5)
+        pop.screenshot(path=str(OUT / 'popup.png'))
+        ctx.close()
+
+    shutil.rmtree(profile, ignore_errors=True)
+    failed = [r for r in results if not r[1]]
+    print(f'\n{len(results) - len(failed)}/{len(results)} checks passed')
+    (OUT / 'results.json').write_text(json.dumps(results, indent=1))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
