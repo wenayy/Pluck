@@ -201,8 +201,23 @@
       repost: !!fields.repost,
       reply: !!fields.reply,
       repostedBy: fields.repostedBy || '',
+      views: fields.views == null ? null : fields.views,
+      likes: fields.likes == null ? null : fields.likes,
+      comments: fields.comments == null ? null : fields.comments,
     };
   }
+
+  /** Short number: 1234 -> 1.2K, 5026384 -> 5M. */
+  function compactNumber(n) {
+    if (n == null) return '';
+    if (n < 1000) return String(n);
+    const units = [['B', 1e9], ['M', 1e6], ['K', 1e3]];
+    for (const [u, v] of units) if (n >= v) return `${(n / v).toFixed(n / v < 10 ? 1 : 0).replace(/\.0$/, '')}${u}`;
+    return String(n);
+  }
+
+  /** Does the post still need its real file addresses fetched? */
+  const hasPending = (post) => !!post && post.items.some((i) => i.pending);
 
   /** Expose for Node tests as well. */
   Pluck.util = {
@@ -216,6 +231,8 @@
     shortcodeToId,
     makePost,
     formatDate,
+    compactNumber,
+    hasPending,
     DEFAULT_TEMPLATE,
   };
 

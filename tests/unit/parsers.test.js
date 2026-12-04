@@ -162,3 +162,15 @@ test('linkedin: best progressive mp4, keyed by asset id shared with the poster',
   assert.equal(sources.length, 1);
   assert.equal(sources[0].height, 720);
 });
+
+test('instagram reels grid: video without file address stays a video, with views', () => {
+  const posts = meta.extractPosts(fixture('ig-reels-grid.json'), 'instagram', 'page');
+  const top = posts.find((p) => p.id === 'ReelTop0002');
+  assert.equal(top.items[0].type, 'video');
+  assert.equal(top.items[0].pending, true, 'address must be fetched later');
+  assert.equal(top.views, 5026384);
+  assert.equal(top.likes, 311105);
+  assert.equal(U.hasPending(top), true);
+  assert.equal(U.compactNumber(5026384), '5M');
+  assert.equal(U.compactNumber(1534), '1.5K');
+});

@@ -141,6 +141,8 @@
     accepts,
     parse: (json, source) => Pluck.meta.extractPosts(json, 'instagram', source),
     parseReels: (json) => Pluck.meta.extractReels(json),
+    // Fetch real file addresses for a post whose grid data had none.
+    complete: (post) => fetchPost(post.id),
     storyId: () => {
       const s = storyFromUrl();
       return s ? s.storyId : null;

@@ -31,6 +31,10 @@
 
   function better(oldP, newP) {
     if (!oldP) return true;
+    // Real file addresses always beat "address not loaded yet".
+    const oldPending = U.hasPending(oldP);
+    const newPending = U.hasPending(newP);
+    if (oldPending !== newPending) return oldPending;
     if (newP.items.length !== oldP.items.length) return newP.items.length > oldP.items.length;
     return (SOURCE_RANK[newP.source] || 0) >= (SOURCE_RANK[oldP.source] || 0);
   }
@@ -41,6 +45,7 @@
     const old = byId.get(k);
     if (!better(old, post)) {
       if (post.repostedBy && !old.repostedBy) old.repostedBy = post.repostedBy;
+      for (const k of ['views', 'likes', 'comments']) if (old[k] == null && post[k] != null) old[k] = post[k];
       return old;
     }
     // Keep fields we learned earlier (e.g. author from the DOM).
@@ -49,6 +54,7 @@
       post.caption = post.caption || old.caption;
       post.takenAt = post.takenAt || old.takenAt;
       post.repostedBy = post.repostedBy || old.repostedBy;
+      for (const k of ['views', 'likes', 'comments']) if (post[k] == null) post[k] = old[k];
     }
     post.seenAt = Date.now();
     byId.set(k, post);

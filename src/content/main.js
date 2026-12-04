@@ -110,6 +110,35 @@
     }
   }
 
+  // ------------------------------------------------------- completion ---
+  /**
+   * Some posts are known only from grid data (no video file address yet).
+   * Fetch the full post once, keep its counts, and remember it in the store.
+   * Concurrent calls for the same post share one request.
+   */
+  const completing = new Map();
+  function completePost(post) {
+    if (!U.hasPending(post) || !adapter.complete) return Promise.resolve(post);
+    const key = `${post.site}:${post.id}`;
+    if (!completing.has(key)) {
+      completing.set(
+        key,
+        adapter
+          .complete(post)
+          .catch(() => null)
+          .then((full) => {
+            completing.delete(key);
+            if (!full || U.hasPending(full)) return post;
+            for (const k of ['views', 'likes', 'comments']) if (full[k] == null) full[k] = post[k];
+            full.author = full.author || post.author;
+            return store.add(full) || full;
+          })
+      );
+    }
+    return completing.get(key);
+  }
+  Pluck.completePost = completePost;
+
   // ------------------------------------------------------------- resolution
   /** Find the post and the item index for a context. */
   async function resolve(ctx, opts = {}) {
@@ -156,6 +185,7 @@
       how = 'page';
     }
     if (!post) return null;
+    if (U.hasPending(post) && !opts.offline) post = await completePost(post);
     let index = ctx.index != null && ctx.index < post.items.length ? ctx.index : null;
     if (index == null && keyUrl) {
       const k = U.assetKey(keyUrl);
@@ -179,7 +209,9 @@
   }
 
   async function download(post, indices) {
-    const items = indices.map((i) => ({ ...post.items[i], index: i }));
+    if (U.hasPending(post)) post = await completePost(post);
+    const items = indices.map((i) => ({ ...post.items[i], index: i })).filter((it) => !it.pending);
+    if (!items.length) throw new Error('could not get the video file. Open the post and try again');
     const res = await chrome.runtime.sendMessage({
       type: 'download',
       post: { site: post.site, id: post.id, author: post.author, caption: post.caption, takenAt: post.takenAt, total: post.items.length, source: post.source },

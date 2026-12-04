@@ -51,7 +51,11 @@
       if (v && v.url) {
         return { type: 'video', url: v.url, width: v.width, height: v.height, thumb: img && img.url };
       }
-      // Video without a progressive URL (rare): fall through to the image.
+      // Grid data (e.g. the profile's Reels tab) describes the video but leaves
+      // out its file address. Keep it as a video and fetch the address later,
+      // so the cover image is never saved in its place.
+      if (img && img.url) return { type: 'video', url: img.url, pending: true, width: img.width, height: img.height, thumb: img.url };
+      return null;
     }
     if (img && img.url) return { type: 'image', url: img.url, width: img.width, height: img.height, thumb: img.url };
     return null;
@@ -108,9 +112,16 @@
     const pk = node.pk != null ? String(node.pk) : node.id != null ? String(node.id).split('_')[0] : null;
     const id = code || pk;
     if (!id) return null;
+    const num = (...v) => {
+      for (const x of v) if (typeof x === 'number' && x >= 0) return x;
+      return null;
+    };
     return U.makePost({
       site,
       id,
+      views: num(node.play_count, node.ig_play_count, node.view_count, node.video_view_count, node.video_play_count),
+      likes: num(node.like_count, node.edge_liked_by && node.edge_liked_by.count, node.edge_media_preview_like && node.edge_media_preview_like.count),
+      comments: num(node.comment_count, node.edge_media_to_comment && node.edge_media_to_comment.count),
       aliases: [code, pk, node.id != null ? String(node.id) : null],
       author: authorOf(node),
       caption: captionOf(node),
