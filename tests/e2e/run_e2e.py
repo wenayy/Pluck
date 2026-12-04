@@ -677,6 +677,19 @@ def main():
         check('instagram delete: Stop works while a post dialog is open; nothing more is deleted', len(left) >= 3 and 'PinnedOne01' in left, f'{title} {left}')
         check('instagram delete: pinned post is never deleted', 'PinnedOne01' in left, str(left))
 
+        # "Delete now, no preview" must respect Order and Top exactly.
+        page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate(open_del)
+        wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#q-go')"))
+        page7.evaluate(f"""() => {{ const s = {P};
+            const o = s.querySelector('#d-order'); o.value = 'least-viewed'; o.dispatchEvent(new Event('change'));
+            const t = s.querySelector('#d-top'); t.value = '2'; t.dispatchEvent(new Event('input'));
+            s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}""")
+        title = wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=90)
+        left = sorted(page7.evaluate("() => window.__grid.map(p => p.c)"))
+        check('instagram delete without preview: deletes exactly the 2 least viewed', title == '2 deleted' and left == ['PinnedOne01', 'PostCCCC01'], f'{title} {left}')
+
         # ---------------------------------------------------- download tracking
         hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
         wait(lambda: all(d['state'] != 'in_progress' for d in downloads(sw)), timeout=10)
