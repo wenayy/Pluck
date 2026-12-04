@@ -269,17 +269,44 @@
     return pending;
   }
 
+  // Files started from this tab that Chrome has not finished yet.
+  let waiting = 0;
+  let finishedOk = 0;
+  let lastName = '';
+
   async function runDownload(post, indices) {
     ui.setState('busy');
     try {
       const res = await download(post, indices);
-      ui.setState('done');
-      ui.toast(res.count > 1 ? `Saving ${res.count} files` : 'Saving 1 file');
+      if (!res.count) {
+        ui.setState('idle');
+        ui.toast(res.skipped ? 'Already downloading' : 'Nothing to download');
+        return;
+      }
+      waiting += res.count;
+      ui.toast(res.count > 1 ? `Saving ${res.count} files…` : 'Saving…');
+      // The button turns into a check only when Chrome reports the file finished.
     } catch (err) {
       ui.setState('idle');
       ui.toast(`Could not download: ${err.message || err}`, 'error');
     }
-    setTimeout(() => ui.setState('idle'), 1500);
+  }
+
+  function onDownloadFinished(msg) {
+    waiting = Math.max(0, waiting - 1);
+    if (msg.ok) {
+      finishedOk++;
+      lastName = msg.filename;
+    } else {
+      ui.setState('idle');
+      ui.toast(msg.cancelled ? 'Download cancelled' : `Could not save: ${msg.reason}`, msg.cancelled ? undefined : 'error');
+    }
+    if (waiting === 0 && finishedOk) {
+      ui.setState('done');
+      ui.toast(finishedOk > 1 ? `Saved ${finishedOk} files` : `Saved · ${lastName}`);
+      finishedOk = 0;
+      setTimeout(() => ui.setState('idle'), 1500);
+    }
   }
 
   ui.onMain = async () => {
@@ -403,6 +430,10 @@
     if (msg.type === 'open-panel') {
       Pluck.panel.open(adapter.name, msg.mode);
       reply({ ok: true });
+      return false;
+    }
+    if (msg.type === 'download-finished') {
+      onDownloadFinished(msg);
       return false;
     }
     if (msg.type === 'batch-progress') {
