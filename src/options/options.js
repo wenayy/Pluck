@@ -62,6 +62,12 @@ async function loadSettings() {
   preview();
 }
 
+function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
+}
+
 async function loadHistory() {
   const { history = [] } = await chrome.storage.local.get('history');
   const list = $('#history');
@@ -87,7 +93,8 @@ async function loadHistory() {
     name.textContent = h.filename;
     const sub = document.createElement('div');
     sub.className = 'sub';
-    sub.textContent = `${h.site}${h.author ? ' · @' + h.author : ''} · ${new Date(h.at).toLocaleString()}`;
+    const size = h.bytes ? ` · ${formatBytes(h.bytes)}` : '';
+    sub.textContent = `${h.site}${h.author ? ' · @' + h.author : ''}${size} · ${new Date(h.at).toLocaleString()}`;
     meta.append(name, sub);
     const show = document.createElement('button');
     show.type = 'button';
@@ -118,6 +125,10 @@ $('#clearHistory').addEventListener('click', async () => {
   await chrome.storage.local.set({ history: [] });
   loadHistory();
 });
+$('#chromeDl').addEventListener('click', (e) => {
+  e.preventDefault();
+  chrome.tabs.create({ url: 'chrome://settings/downloads' });
+});
 $('#shortcuts').addEventListener('click', (e) => {
   e.preventDefault();
   chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
@@ -127,5 +138,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 loadSettings();
-loadHistory();
+// Forget files that were deleted from disk, then show the list.
+chrome.runtime.sendMessage({ type: 'prune-history' }).catch(() => {}).finally(loadHistory);
 loadDeleteLog();
