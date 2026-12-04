@@ -104,6 +104,39 @@ IG_MODAL_HTML = """<!doctype html><html><head><title>Instagram</title></head><bo
 </div></body></html>"""
 
 
+X_DEL_HTML = """<!doctype html><html lang="en"><head><title>X</title></head><body>
+<nav><a href="/tester">Profile</a></nav>
+<main id="tl"></main>
+<script>
+  // A tiny stand-in for X's timeline: More -> menu -> Delete -> confirm dialog -> tweet removed.
+  const tweets = [
+    ['tester', '1866000000000001001', 'my first post'], ['someone', '1866000000000001002', 'not mine'],
+    ['tester', '1866000000000001003', 'my second post'], ['tester', '1866000000000001004', 'keep this one'],
+  ];
+  const tl = document.getElementById('tl');
+  for (const [u, id, text] of tweets) {
+    const a = document.createElement('article');
+    a.innerHTML = `<a href="/${u}">${u}</a> <a href="/${u}/status/${id}">now</a><div lang="en">${text}</div>
+      <button aria-label="More">...</button>`;
+    a.querySelector('button').onclick = () => {
+      const m = document.createElement('div');
+      m.setAttribute('role', 'menu');
+      m.innerHTML = '<div role="menuitem">Delete</div><div role="menuitem">Pin</div>';
+      document.body.appendChild(m);
+      m.firstChild.onclick = () => {
+        m.remove();
+        const d = document.createElement('div');
+        d.setAttribute('role', 'dialog');
+        d.innerHTML = '<button>Cancel</button><button>Delete</button>';
+        document.body.appendChild(d);
+        d.lastChild.onclick = () => { d.remove(); a.remove(); };
+      };
+    };
+    tl.appendChild(a);
+  }
+</script></body></html>"""
+
+
 def respond(url):
     """(status, content type, body) for a requested URL."""
     if url.startswith('https://www.instagram.com/graphql/query'):
@@ -114,6 +147,8 @@ def respond(url):
         return 200, 'text/html', IG_MODAL_HTML.encode()
     if url.startswith('https://www.instagram.com/'):
         return 200, 'text/html', IG_HTML.encode()
+    if url.startswith('https://x.com/tester'):
+        return 200, 'text/html', X_DEL_HTML.encode()
     if url.startswith('https://x.com/'):
         return 200, 'text/html', X_HTML.encode()
     if url.startswith('https://www.linkedin.com/'):
@@ -357,6 +392,34 @@ def main():
             check('linkedin: 720p MP4 found in page state and saved', newest and 'mp4-720p' in newest[0]['url'], str([d['url'] for d in newest]))
             check('linkedin: file name uses author and asset id', newest and newest[0]['filename'].replace('\\', '/').endswith('Pluck/linkedin/jane-doe_D5605AQH1a2b3c4d5e_1.mp4'), str([d['filename'] for d in newest]))
         check('linkedin: no page errors', not errors3, '; '.join(errors3))
+
+        # ----------------------------------------------------- delete flow (fake X)
+        page4 = ctx.new_page()
+        page4.goto('https://x.com/tester/with_replies', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/tester*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
+        P = "document.querySelector('pluck-panel').shadowRoot"
+        wait(lambda: page4.evaluate(f"() => !!{P}.querySelector('#d-find')"))
+        page4.evaluate(f"""() => {{ const s = {P}; s.querySelector('.filters').open = true;
+            const k = s.querySelector('#d-keep'); k.value = 'https://x.com/tester/status/1866000000000001004'; k.dispatchEvent(new Event('input')); }}""")
+        page4.screenshot(path=str(OUT / 'delete-1-choose.png'))
+        page4.evaluate(f"() => {P}.querySelector('#d-find').click()")
+        prev = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-preview').hidden && {P}.querySelector('#p-count').textContent"), timeout=30)
+        kept = page4.evaluate(f"() => {P}.querySelector('#p-kept').textContent")
+        check('delete preview: only my posts, keep list respected', prev == '2' and 'keep list' in kept, f'{prev} / {kept}')
+        check('delete preview: nothing deleted yet', page4.evaluate("document.querySelectorAll('article').length") == 4)
+        check('delete preview: no raw log shown', page4.evaluate(f"() => !{P}.querySelector('.log, #d-log')"))
+        locked = page4.evaluate(f"() => {P}.querySelector('#p-go').disabled")
+        page4.evaluate(f"""() => {{ const i = {P}.querySelector('#d-confirm'); i.value = 'delete'; i.dispatchEvent(new Event('input')); }}""")
+        check('delete button locked until DELETE is typed', locked and not page4.evaluate(f"() => {P}.querySelector('#p-go').disabled"))
+        page4.screenshot(path=str(OUT / 'delete-2-preview.png'))
+        page4.evaluate(f"() => {P}.querySelector('#p-go').click()")
+        time.sleep(1.2)
+        page4.screenshot(path=str(OUT / 'delete-3-running.png'))
+        title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=40)
+        left = page4.evaluate("[...document.querySelectorAll('article')].map(a => a.querySelector('[lang]').textContent)")
+        check('delete: exactly the previewed posts removed', title == '2 posts deleted' and left == ['not mine', 'keep this one'], f'{title} {left}')
+        page4.screenshot(path=str(OUT / 'delete-4-done.png'))
 
         # ---------------------------------------------------- download tracking
         hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
