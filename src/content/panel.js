@@ -9,7 +9,7 @@
   const A = Pluck.auto;
 
   const CSS = `
-    :host { all: initial; }
+    :host { all: initial; color-scheme: dark; }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .panel {
       position: fixed; top: 12px; right: 12px; z-index: 2147483647; width: 360px; max-height: calc(100vh - 24px);
@@ -72,7 +72,7 @@
     }
     host = document.createElement('pluck-panel');
     host.style.cssText = 'all: initial;';
-    shadow = host.attachShadow({ mode: 'closed' });
+    shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `<style>${CSS}</style>`;
     shadow.appendChild(
       h(`<section class="panel" role="dialog" aria-label="Pluck bulk tools">

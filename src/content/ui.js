@@ -41,12 +41,12 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .menu {
       position: fixed; z-index: 2147483647; display: none; min-width: 230px; max-width: 320px;
-      max-height: 60vh; overflow: auto; padding: 6px; border-radius: 12px;
+      max-height: 60vh; overflow-y: auto; overflow-x: hidden; padding: 6px; border-radius: 12px;
       background: #1c1c1f; color: #f2f2f2; border: 1px solid rgba(255,255,255,.12);
       box-shadow: 0 8px 30px rgba(0,0,0,.45); font-size: 13px;
     }
     .menu.show { display: block; }
-    .menu button { width: 100%; justify-content: flex-start; padding: 8px 10px; border-radius: 8px; font-weight: 500; gap: 10px; }
+    .menu button { box-sizing: border-box; width: 100%; justify-content: flex-start; padding: 8px 10px; border-radius: 8px; font-weight: 500; gap: 10px; }
     .menu .thumb { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; background: #333; flex: none; }
     .menu .meta { display: flex; flex-direction: column; gap: 2px; }
     .menu .sub { opacity: .65; font-size: 11px; font-weight: 400; }
@@ -68,7 +68,7 @@
     if (host && host.isConnected) return;
     host = document.createElement('pluck-ui');
     host.style.cssText = 'all: initial; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483646;';
-    shadow = host.attachShadow({ mode: 'closed' });
+    shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `<style>${CSS}</style>
       <div class="group" part="group">
         <button class="main" type="button" title="Download (Pluck)" aria-label="Download">${ICON_DOWN}<span class="count"></span></button>
