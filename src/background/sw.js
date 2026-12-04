@@ -53,6 +53,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reply({ ok: true });
     return false;
   }
+  if (msg.type === 'sleep') {
+    // Timer for pages in background tabs (see automation.js sleep()).
+    setTimeout(() => reply({ ok: true }), Math.max(0, Math.min(Number(msg.ms) || 0, 240000)));
+    return true;
+  }
   if (msg.type === 'prune-history') {
     D.pruneHistory().then((removed) => reply({ ok: true, removed }));
     return true;

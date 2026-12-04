@@ -8,7 +8,19 @@
 
   const Pluck = (root.Pluck = root.Pluck || {});
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  /**
+   * Sleep that keeps its timing in background tabs.
+   * Chrome slows timers in hidden tabs to once a second, and after a few
+   * minutes to once a minute, which would make a long job crawl. While the
+   * tab is hidden, the wait is timed by the extension's background worker
+   * instead (its timers are not throttled), and the message wakes the tab.
+   */
+  const sleep = (ms) => {
+    if (!document.hidden || ms < 50) return new Promise((r) => setTimeout(r, ms));
+    return chrome.runtime
+      .sendMessage({ type: 'sleep', ms: Math.min(ms, 240000) })
+      .catch(() => new Promise((r) => setTimeout(r, ms)));
+  };
 
   /** Random delay between min and max, so actions do not look machine-timed. */
   const jitter = (min, max) => sleep(min + Math.random() * Math.max(0, max - min));
@@ -25,7 +37,7 @@
         if (done) return;
         done = true;
         obs.disconnect();
-        clearInterval(timer);
+        timer.stop();
         clearTimeout(limit);
         resolve(v);
       };
@@ -42,12 +54,26 @@
       const obs = new MutationObserver(() => {
         if (!scheduled) {
           scheduled = true;
-          requestAnimationFrame(check);
+          queueMicrotask(check); // not rAF: it never runs in a hidden tab
         }
       });
       obs.observe(scope, { childList: true, subtree: true, attributes: true });
-      const timer = setInterval(check, 250);
+      // Poll as well (some changes are attribute-only); this loop uses the
+      // throttle-proof sleep so it keeps ticking in a background tab.
+      let polling = true;
+      const timer = { stop: () => (polling = false) };
+      (async () => {
+        while (polling && !done) {
+          await sleep(250);
+          check();
+        }
+      })();
+      const started = Date.now();
       const limit = setTimeout(() => finish(null), timeout);
+      (async () => {
+        while (!done && Date.now() - started < timeout) await sleep(Math.min(1000, timeout));
+        finish(null);
+      })();
       check();
     });
   }
@@ -107,7 +133,8 @@
       await jitter(delay[0], delay[1]);
       const now = count();
       const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      idle = now > last ? 0 : idle + (atBottom ? 1 : 0.5);
+      // In a background tab the site may load slowly: don't give up there.
+      idle = now > last || document.hidden ? 0 : idle + (atBottom ? 1 : 0.5);
       last = now;
       if (onStep) onStep(now);
     }
