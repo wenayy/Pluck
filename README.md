@@ -1,4 +1,4 @@
-# Pluck – Twitter (X) & Instagram Video Downloader
+# Twitter Instagram Video & Reels Downloader – Pluck
 
 **Free Chrome extension to download Twitter/X videos and GIFs, Instagram reels, stories, highlights and posts, Threads and LinkedIn videos in HD, in one click.** No login to a third-party site, no watermark, no upload: everything runs in your browser.
 
