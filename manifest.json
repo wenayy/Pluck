@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Twitter Instagram Video & Reels Downloader – Pluck",
   "short_name": "Pluck",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "description": "Download Twitter/X videos, GIFs & Instagram reels, stories, posts in HD in one click. Speed control, bulk download, bulk delete.",
   "minimum_chrome_version": "111",
   "icons": {
