@@ -89,5 +89,6 @@ test('delete safety helpers', () => {
   assert.equal(R.requiredPage('x', 'posts', 'me').path, '/me/with_replies');
   assert.equal(R.requiredPage('x', 'likes', 'me').path, '/i/history/likes');
   assert.equal(R.requiredPage('instagram', 'posts', 'me').path, '/me/');
-  assert.ok(R.SPEEDS.instagram.safe.gap[0] >= 3000, 'Instagram deletes are slow on purpose');
+  assert.ok(R.SPEEDS.instagram.safe.gap[0] >= 2000, 'Careful Instagram pace keeps a real gap');
+  assert.ok(R.SPEEDS.instagram.normal.gap[0] >= 1000, 'even Fast Instagram pace is never instant');
 });

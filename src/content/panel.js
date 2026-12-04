@@ -502,7 +502,7 @@
               <textarea id="d-keep" placeholder="${site === 'x' ? 'https://x.com/you/status/1234567890123' : 'https://www.instagram.com/p/AbCdEfGhIjK/'}"></textarea></label>
             ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="d-pinned" checked> Keep my pinned post</label></div>' : ''}
             <div class="row"><label><input type="checkbox" id="d-save"> Download a copy before deleting</label></div>
-            <div class="row"><label>Speed <select id="d-speed"><option value="safe" selected>Safe (recommended)</option><option value="normal">Faster</option></select></label></div>
+            <div class="row"><label>Speed <select id="d-speed">${site === 'instagram' ? '<option value="normal" selected>Fast (recommended)</option><option value="safe">Careful</option>' : '<option value="safe" selected>Safe (recommended)</option><option value="normal">Faster</option>'}</select></label></div>
           </details>
           <p class="sentence" id="sentence"></p>
           <button class="btn primary wide" id="d-find" type="button">Preview what will be deleted</button>
@@ -864,7 +864,7 @@
             const tick = () => {
               const left = Math.max(0, Math.round((until - Date.now()) / 1000));
               if (left > 0 && !signal.stopped) {
-                $('#r-title').textContent = `X asked to slow down. Continuing in ${left}s…`;
+                $('#r-title').textContent = `${site === 'x' ? 'X' : 'Instagram'} asked to slow down. Continuing in ${left}s…`;
                 setTimeout(tick, 1000);
               }
             };

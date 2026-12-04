@@ -20,7 +20,10 @@
   const SPEEDS = {
     // [min ms, max ms] between items, and a longer rest every N items.
     x: { safe: { gap: [1800, 3200], restEvery: 40, rest: 45000 }, normal: { gap: [900, 1700], restEvery: 80, rest: 30000 } },
-    instagram: { safe: { gap: [5000, 9000], restEvery: 15, rest: 90000 }, normal: { gap: [3000, 5000], restEvery: 25, rest: 60000 } },
+    // Instagram: quick by default, with a short rest every so often. If
+    // Instagram pushes back ("Try again later"), the run waits it out and
+    // slows itself down, so the fast preset stays safe.
+    instagram: { safe: { gap: [2500, 4500], restEvery: 25, rest: 60000 }, normal: { gap: [1000, 2200], restEvery: 40, rest: 40000 } },
   };
 
   // ------------------------------------------------------------------ X ---
@@ -69,9 +72,15 @@
 
   /** X shows "Something went wrong. Try deleting your post again in a minute." when you delete too fast. */
   const RATE_TEXT = /try (deleting|again).{0,40}(in a minute|later)|something went wrong|rate limit|too many requests/i;
+  // Instagram's push-back comes as a dialog, e.g. "Try Again Later. We restrict
+  // certain activity to protect our community."
+  const IG_RATE_TEXT = /try again later|we restrict certain activity|limit how often/i;
   function siteSaysSlowDown() {
     for (const el of document.querySelectorAll('[role="alert"], [aria-live], [data-testid="toast"]')) {
       if (RATE_TEXT.test(A.textOf(el))) return true;
+    }
+    if (/instagram\.com$/.test(location.hostname)) {
+      for (const el of document.querySelectorAll('[role="dialog"]')) if (IG_RATE_TEXT.test(A.textOf(el))) return true;
     }
     return false;
   }
@@ -173,12 +182,16 @@
     posts: {
       async run(link, code) {
         A.realClick(link);
+        // No fixed pauses: each step waits only until Instagram shows the next button.
         await A.waitFor(() => location.pathname.includes(code), { timeout: 6000 });
-        await A.jitter(600, 1100);
+        await A.jitter(150, 350);
         await igOpenMenuAndDelete();
-        const gone = await A.waitFor(() => !document.querySelector(`main a[href*="/${code}/"]`) || !location.pathname.includes(code), { timeout: 10000 });
-        if (!gone) throw new Error('Instagram did not confirm the delete');
-        await A.sleep(400);
+        const result = await A.waitFor(
+          () => (siteSaysSlowDown() ? 'slow' : !document.querySelector(`main a[href*="/${code}/"]`) || !location.pathname.includes(code) ? 'gone' : null),
+          { timeout: 10000 }
+        );
+        if (result === 'slow') throw new SlowDown('Instagram asked to slow down');
+        if (!result) throw new Error('Instagram did not confirm the delete');
         if (location.pathname.includes(code)) A.pressEscape();
       },
     },
@@ -456,7 +469,8 @@
             const before = location.pathname;
             await IG_ACTIONS.stories.run();
             // Instagram moves to the next story (or closes the viewer) after a delete.
-            const moved = await A.waitFor(() => location.pathname !== before, { timeout: 8000 });
+            const moved = await A.waitFor(() => (siteSaysSlowDown() ? 'slow' : location.pathname !== before ? 'moved' : null), { timeout: 8000 });
+            if (moved === 'slow') throw new SlowDown('Instagram asked to slow down');
             if (!moved) throw new Error('Instagram did not confirm the delete');
           },
         };
@@ -518,7 +532,7 @@
           gapScale = Math.min(4, gapScale * 1.5); // and go slower from now on
           tried.delete(t.id);
           found--;
-          emit({ type: 'limit', ms: wait });
+          emit({ type: 'limit', ms: wait, site });
           for (let w = 0; w < wait && !signal.stopped; w += 1000) await A.sleep(1000);
           continue;
         }
