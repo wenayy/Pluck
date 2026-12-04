@@ -201,6 +201,13 @@
     return ids;
   }
 
+  /** Date and counts for an item, from whatever the site has sent so far. */
+  function statsFor(site, id, post) {
+    const m = site === 'x' && id ? store.getMeta('x', id) : null;
+    const pick = (k) => (post && post[k] != null ? post[k] : m && m[k] != null ? m[k] : null);
+    return { takenAt: pick('takenAt'), likes: pick('likes'), views: pick('views') };
+  }
+
   /** Where each mode must run, so the right items are on screen. */
   function requiredPage(site, mode, me) {
     if (site === 'x') {
@@ -271,6 +278,8 @@
     let idle = 0;
     let since = 0;
     let errorsInRow = 0;
+    let found = 0;
+    let scrolls = 0;
     const log = [];
 
     const emit = (e) => {
@@ -433,23 +442,33 @@
       return null;
     };
 
+    // Start from the top. Long timelines unload rows that scrolled far away,
+    // so a run that starts at the bottom would miss what the preview found.
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    await A.sleep(700);
+
     while (!signal.stopped && done < max) {
       await signal.waitIfPaused();
       if (signal.stopped) break;
       const t = nextTarget();
       if (!t) {
         if (site === 'instagram' && opts.mode === 'stories') break;
-        idle++;
-        if (idle > 8) break;
+        // Keep scrolling until the end of the list: stop only after the page
+        // stayed at the bottom with no new rows for a few tries.
+        if (opts.only && found >= opts.only.size) break;
+        const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8;
+        idle = atBottom ? idle + 1 : 0;
+        if (idle > 4 || ++scrolls > (opts.maxScrolls || 400)) break;
         window.scrollBy({ top: window.innerHeight * 0.85, behavior: 'instant' });
-        await A.jitter(900, 1500);
+        await A.jitter(700, 1200);
         continue;
       }
       idle = 0;
+      found++;
       if (t.el) t.el.scrollIntoView({ block: 'center' });
       if (opts.dryRun) {
         done++;
-        emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url });
+        emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url, ...statsFor(site, t.id, t.post) });
         await A.sleep(60);
         continue;
       }

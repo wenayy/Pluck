@@ -147,6 +147,8 @@
         reply: !!legacy.in_reply_to_status_id_str,
         takenAt: legacy.created_at ? Date.parse(legacy.created_at) : null,
         author: screenNameOf(t),
+        likes: legacy.favorite_count != null ? legacy.favorite_count : null,
+        views: t.views && t.views.count != null ? Number(t.views.count) : null,
       });
       return false;
     });
