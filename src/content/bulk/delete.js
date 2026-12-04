@@ -135,7 +135,8 @@
   const IG_POST_RE = /\/(?:p|reel)\/([A-Za-z0-9_-]{5,})/;
 
   async function igOpenMenuAndDelete() {
-    const svg = await A.waitFor(() => [...document.querySelectorAll('[role="dialog"] svg[aria-label], article svg[aria-label]')].find((s) => /^more options$/i.test(s.getAttribute('aria-label'))), { timeout: 6000 });
+    // The open post is the newest layer, so take the last matching button on the page.
+    const svg = await A.waitFor(() => [...document.querySelectorAll('[role="dialog"] svg[aria-label], article svg[aria-label]')].filter((s) => /^more options$/i.test(s.getAttribute('aria-label'))).pop(), { timeout: 6000 });
     if (!svg) throw new Error('"More options" not found');
     A.realClick(svg.closest('button, [role="button"]') || svg);
     const del = await A.waitFor(() => {
