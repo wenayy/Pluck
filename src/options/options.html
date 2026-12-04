@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pluck settings</title>
+    <link rel="stylesheet" href="../shared/theme.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <img src="../../icons/icon48.png" alt="" width="36" height="36" />
+        <div>
+          <h1>Pluck</h1>
+          <p class="muted">One-click saving for Instagram, Threads, X and LinkedIn.</p>
+        </div>
+      </header>
+
+      <section class="card" aria-labelledby="h-how">
+        <h2 id="h-how">How to use</h2>
+        <ol class="steps">
+          <li>Hover any photo or video. A <strong>download button</strong> appears on its top-right corner.</li>
+          <li>Click it to save the item. Use the <strong>▾</strong> next to it for every item of a carousel, or to copy the file link.</li>
+          <li>Keyboard: <kbd>Alt</kbd><kbd>Shift</kbd><kbd>D</kbd> saves what is under the pointer (or the open post or story), <kbd>Alt</kbd><kbd>Shift</kbd><kbd>A</kbd> saves the whole post, <kbd>Alt</kbd><kbd>Shift</kbd><kbd>B</kbd> opens the bulk tools.</li>
+          <li>Bulk tools (from the toolbar button): download a whole profile, story or highlight, or delete your own posts, replies, reposts and likes.</li>
+        </ol>
+        <p><a href="#" id="shortcuts">Change keyboard shortcuts</a></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-general">
+        <h2 id="h-general">General</h2>
+        <label class="line"><input type="checkbox" id="enabled" /> Pluck is on</label>
+        <label class="line"><input type="checkbox" id="showButton" /> Show the download button on hover</label>
+        <label class="line"><input type="checkbox" id="saveAs" /> Ask where to save each single file</label>
+        <fieldset class="sites">
+          <legend>Sites</legend>
+          <label><input type="checkbox" data-site="instagram" /> Instagram</label>
+          <label><input type="checkbox" data-site="threads" /> Threads</label>
+          <label><input type="checkbox" data-site="x" /> X</label>
+          <label><input type="checkbox" data-site="linkedin" /> LinkedIn</label>
+        </fieldset>
+      </section>
+
+      <section class="card" aria-labelledby="h-names">
+        <h2 id="h-names">File names</h2>
+        <label for="template" class="block">Pattern (folders allowed, inside your Downloads folder)</label>
+        <input type="text" id="template" spellcheck="false" autocomplete="off" />
+        <div class="chips" id="chips" aria-label="Insert a field"></div>
+        <p class="muted">Example: <code id="preview"></code></p>
+        <div class="row"><button class="btn" id="resetTemplate" type="button">Reset</button><span id="saved" class="ok" hidden>Saved</span></div>
+      </section>
+
+      <section class="card" aria-labelledby="h-history">
+        <div class="head">
+          <h2 id="h-history">Download history</h2>
+          <button class="btn" id="clearHistory" type="button">Clear</button>
+        </div>
+        <ul id="history" class="history"></ul>
+        <p id="historyEmpty" class="muted" hidden>Nothing downloaded yet.</p>
+      </section>
+
+      <section class="card" aria-labelledby="h-deleted">
+        <div class="head">
+          <h2 id="h-deleted">Delete log</h2>
+          <button class="btn" id="exportLog" type="button">Export</button>
+        </div>
+        <p class="muted" id="deleteSummary"></p>
+      </section>
+
+      <section class="card" aria-labelledby="h-privacy">
+        <h2 id="h-privacy">Privacy</h2>
+        <p>Pluck runs only in your browser. It reads the data the site already sent to you, saves files with Chrome's own downloader, and sends nothing to any other server. Your history stays on this computer.</p>
+        <p class="muted">Download only what you have the right to keep. Respect the people who made it.</p>
+      </section>
+    </div>
+    <script src="../shared/util.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>
