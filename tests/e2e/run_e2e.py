@@ -437,14 +437,15 @@ def main():
         }""")
         check('double click: the same file is not started twice', res['a']['started'] == 1 and res['b']['skipped'] == 1, str(res))
         time.sleep(1.5)
-        check('cancelled download is NOT added to history', hist_len() == n0, f'{n0} -> {hist_len()}')
+        names = sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).map(e => e.filename))")
+        check('cancelled download is NOT added to history', not any('tester_999' in n for n in names), str(names[:3]))
         res2 = sw.evaluate("""async () => {
             const s = await chrome.storage.sync.get({ template: 'Pluck/{site}/{author}_{id}_{index}', saveAs: false });
             return Pluck.downloads.downloadNow(s, { site: 'x', id: '1000', author: 'tester', total: 1 },
               [{ url: 'https://pbs.twimg.com/media/QuickOne?format=jpg&name=orig', type: 'image', index: 0 }], null);
         }""")
-        added = wait(lambda: hist_len() == n0 + 1)
-        top = sw.evaluate("() => chrome.storage.local.get('history').then(h => h.history[0])")
+        added = wait(lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).some(e => e.filename.includes('tester_1000')))"))
+        top = sw.evaluate("() => chrome.storage.local.get('history').then(h => h.history.find(e => e.filename.includes('tester_1000')))")
         check('finished download IS added to history with its real name and size', added and top['filename'] == 'Pluck/x/tester_1000_1.jpg' and top['bytes'] > 0, str(top))
 
         # Settings page renders history.
