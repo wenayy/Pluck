@@ -102,6 +102,9 @@ def respond(url):
         return 200, 'text/html', X_HTML.encode()
     if url.startswith('https://www.linkedin.com/'):
         return 200, 'text/html', LI_HTML.encode()
+    if 'slow_' in url:
+        time.sleep(4)  # long enough to cancel it mid-download
+        return 200, 'image/jpeg', PNG
     if '.mp4' in url or '/mp4-' in url:
         return 200, 'video/mp4', MP4
     if any(h in url for h in ('cdninstagram.com', 'fbcdn.net', 'pbs.twimg.com')):
@@ -321,6 +324,32 @@ def main():
             check('linkedin: 720p MP4 found in page state and saved', newest and 'mp4-720p' in newest[0]['url'], str([d['url'] for d in newest]))
             check('linkedin: file name uses author and asset id', newest and newest[0]['filename'].replace('\\', '/').endswith('Pluck/linkedin/jane-doe_D5605AQH1a2b3c4d5e_1.mp4'), str([d['filename'] for d in newest]))
         check('linkedin: no page errors', not errors3, '; '.join(errors3))
+
+        # ---------------------------------------------------- download tracking
+        hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
+        wait(lambda: all(d['state'] != 'in_progress' for d in downloads(sw)), timeout=10)
+        n0 = hist_len()
+        res = sw.evaluate("""async () => {
+            const s = await chrome.storage.sync.get({ template: 'Pluck/{site}/{author}_{id}_{index}', saveAs: false });
+            const post = { site: 'x', id: '999', author: 'tester', total: 1 };
+            const item = { url: 'https://pbs.twimg.com/media/slow_one?format=jpg&name=orig', type: 'image', index: 0 };
+            const a = await Pluck.downloads.downloadNow(s, post, [item], null);
+            const b = await Pluck.downloads.downloadNow(s, post, [item], null);  // double click
+            const [d] = await chrome.downloads.search({ url: item.url });
+            await chrome.downloads.cancel(d.id);                                  // like Cancel in the Save dialog
+            return { a, b };
+        }""")
+        check('double click: the same file is not started twice', res['a']['started'] == 1 and res['b']['skipped'] == 1, str(res))
+        time.sleep(1.5)
+        check('cancelled download is NOT added to history', hist_len() == n0, f'{n0} -> {hist_len()}')
+        res2 = sw.evaluate("""async () => {
+            const s = await chrome.storage.sync.get({ template: 'Pluck/{site}/{author}_{id}_{index}', saveAs: false });
+            return Pluck.downloads.downloadNow(s, { site: 'x', id: '1000', author: 'tester', total: 1 },
+              [{ url: 'https://pbs.twimg.com/media/QuickOne?format=jpg&name=orig', type: 'image', index: 0 }], null);
+        }""")
+        added = wait(lambda: hist_len() == n0 + 1)
+        top = sw.evaluate("() => chrome.storage.local.get('history').then(h => h.history[0])")
+        check('finished download IS added to history with its real name and size', added and top['filename'] == 'Pluck/x/tester_1000_1.jpg' and top['bytes'] > 0, str(top))
 
         # Settings page renders history.
         opt = ctx.new_page()
