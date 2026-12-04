@@ -233,6 +233,10 @@
    */
   async function run(opts, signal, onEvent) {
     const site = opts.site;
+    // The menus are found by their English labels ("Delete", "Undo repost").
+    // In another language they would not be found, so refuse early and clearly.
+    const lang = (document.documentElement.lang || 'en').toLowerCase();
+    if (!lang.startsWith('en')) throw new Error('Switch the site language to English for bulk delete (Settings → Language).');
     const me = site === 'x' ? xMe() : igMe();
     if (!me) throw new Error('Could not find your username. Make sure you are signed in.');
     const req = requiredPage(site, opts.mode, me);
