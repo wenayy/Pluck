@@ -1,0 +1,114 @@
+{
+  "manifest_version": 3,
+  "name": "Pluck – One-Click Media Saver",
+  "short_name": "Pluck",
+  "version": "1.0.0",
+  "description": "Save photos, videos, reels and stories in one click, in the best quality the site serves.",
+  "minimum_chrome_version": "111",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Pluck",
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "options_page": "src/options/options.html",
+  "background": {
+    "service_worker": "src/background/sw.js"
+  },
+  "permissions": [
+    "downloads",
+    "storage",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://*.instagram.com/*",
+    "https://*.threads.com/*",
+    "https://*.threads.net/*",
+    "https://x.com/*",
+    "https://*.x.com/*",
+    "https://twitter.com/*",
+    "https://*.twitter.com/*",
+    "https://*.linkedin.com/*",
+    "https://cdn.syndication.twimg.com/*"
+  ],
+  "content_scripts": [
+    {
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": false,
+      "matches": [
+        "https://*.instagram.com/*",
+        "https://*.threads.com/*",
+        "https://*.threads.net/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*",
+        "https://*.linkedin.com/*"
+      ],
+      "js": [
+        "src/page/hook.js"
+      ]
+    },
+    {
+      "run_at": "document_start",
+      "all_frames": false,
+      "matches": [
+        "https://*.instagram.com/*",
+        "https://*.threads.com/*",
+        "https://*.threads.net/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*",
+        "https://*.linkedin.com/*"
+      ],
+      "js": [
+        "src/shared/util.js",
+        "src/shared/parsers/meta.js",
+        "src/shared/parsers/x.js",
+        "src/shared/parsers/linkedin.js",
+        "src/content/store.js",
+        "src/content/ui.js",
+        "src/content/sites/common.js",
+        "src/content/sites/instagram.js",
+        "src/content/sites/threads.js",
+        "src/content/sites/x.js",
+        "src/content/sites/linkedin.js",
+        "src/content/bulk/automation.js",
+        "src/content/bulk/collect.js",
+        "src/content/bulk/delete.js",
+        "src/content/panel.js",
+        "src/content/main.js"
+      ]
+    }
+  ],
+  "commands": {
+    "download-current": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "Download the photo or video under the pointer (or the open post/story)"
+    },
+    "download-all": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Download every item of the post under the pointer"
+    },
+    "open-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+B"
+      },
+      "description": "Open the bulk tools (download all / delete mine)"
+    }
+  }
+}

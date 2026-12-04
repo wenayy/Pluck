@@ -1,0 +1,17 @@
+{
+  "name": "pluck",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-click media saver browser extension for Instagram, Threads, X and LinkedIn.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.js",
+    "test:e2e": "python3 tests/e2e/run_e2e.py",
+    "lint": "node scripts/check.mjs",
+    "build": "node scripts/package.mjs",
+    "live-bundle": "node scripts/build-live-bundle.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}
