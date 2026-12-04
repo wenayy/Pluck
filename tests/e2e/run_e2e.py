@@ -259,6 +259,7 @@ def main():
         page2.goto('https://x.com/space_photos/status/1866203389234266379', wait_until='domcontentloaded')
         wait(lambda: page2.evaluate("document.body.dataset.loaded === '1'"))
         time.sleep(0.6)
+        wait(lambda: all(d['filename'] for d in downloads(sw)))
         before = len(downloads(sw))
         box = page2.locator('#photo2').bounding_box()
         page2.mouse.move(box['x'] + 100, box['y'] + 100)
@@ -268,8 +269,8 @@ def main():
         if btn:
             page2.mouse.move(btn['x'], btn['y'])
             page2.mouse.click(btn['x'], btn['y'])
-            got = wait(lambda: (lambda d: d[: len(d) - before] if len(d) > before else None)(downloads(sw)))
-            newest = sorted(got or [], key=lambda d: d['id'])[-1:] if got else []
+            got = wait(lambda: [d for d in downloads(sw) if 'twimg.com' in d['url'] and d['filename']] or None)
+            newest = sorted(got or [], key=lambda d: d['id'])[-1:]
             ok = newest and newest[0]['url'] == 'https://pbs.twimg.com/media/GeAbCdEfGh2?format=png&name=orig'
             check('x: second photo saved at original size as PNG', ok, str([d['url'] for d in newest]))
             check('x: file name', newest and newest[0]['filename'].replace('\\', '/').endswith('Pluck/x/space_photos_1866203389234266379_2.png'), str([d['filename'] for d in newest]))
@@ -333,9 +334,25 @@ def main():
         check('settings: file name preview', preview.startswith('Downloads/Pluck/instagram/natgeo_DfAWxdIFmVB_2'), preview)
         opt.screenshot(path=str(OUT / 'settings.png'), full_page=True)
 
+        # Delete panel is a separate tool from bulk download.
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
+        time.sleep(0.4)
+        title = page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#title').textContent")
+        only = page2.evaluate("() => { const s = document.querySelector('pluck-panel').shadowRoot; return s.querySelector('#dl').hidden && !s.querySelector('#del').hidden; }")
+        check('delete tool opens on its own, separate from bulk download', title == 'Clean up my account' and only, title)
+        page2.screenshot(path=str(OUT / 'delete-panel.png'))
+
         pop = ctx.new_page()
+        pop.set_viewport_size({'width': 372, 'height': 620})
         pop.goto(f'chrome-extension://{ext_id}/src/popup/popup.html')
         time.sleep(0.5)
+        pop.screenshot(path=str(OUT / 'popup-offsite.png'))
+        # Render the on-site view with the real data the X tab reports.
+        data = sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/*' }); return { id: t.id, data: await chrome.tabs.sendMessage(t.id, { type: 'list' }) }; }""")
+        pop.evaluate("(d) => { document.querySelector('#offSite').hidden = true; setStatus('', 'Active on X'); renderSite(d.id, d.data); }", data)
+        time.sleep(0.4)
+        buttons = pop.evaluate("() => [...document.querySelectorAll('.tool:not([hidden]) strong')].map(e => e.textContent)")
+        check('popup: two separate tool buttons', buttons == ['Bulk download', 'Clean up my account'], str(buttons))
         pop.screenshot(path=str(OUT / 'popup.png'))
         ctx.close()
 
