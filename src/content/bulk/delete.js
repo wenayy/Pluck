@@ -286,6 +286,71 @@
     return { takenAt: pick('takenAt'), likes: pick('likes'), views };
   }
 
+
+  // ------------------------------------------- Instagram: direct engine ---
+  // The same calls Instagram's own web app makes when you press Delete
+  // (PolarisAPIMediaDelete: POST /api/v1/web/create/{media_id}/delete/).
+  // No page to open, no scrolling: a check and a delete per post.
+  class ApiUnavailable extends Error {}
+
+  function igHeaders() {
+    const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
+    let claim = '0';
+    try {
+      claim = sessionStorage.getItem('www-claim-v2') || '0';
+    } catch (_) {
+      /* storage blocked */
+    }
+    return {
+      'X-CSRFToken': csrf,
+      'X-IG-App-ID': '936619743392459',
+      'X-IG-WWW-Claim': claim,
+      'X-Requested-With': 'XMLHttpRequest',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    };
+  }
+
+  async function igApi(path, method) {
+    const res = await fetch(path, { method: method || 'GET', headers: igHeaders(), credentials: 'include', body: method === 'POST' ? '' : undefined });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (_) {
+      /* not JSON */
+    }
+    return { status: res.status, json };
+  }
+
+  const IG_LIMIT_TEXT = /wait a few minutes|try again later|feedback_required|spam|rate limit|too many/i;
+
+  /**
+   * Delete one of your Instagram posts by its shortcode.
+   * Returns 'deleted' | 'gone' | 'not-yours' | 'pinned'.
+   */
+  async function igApiDeleteOne(code, me, keepPinned) {
+    const pk = Pluck.util.shortcodeToId(code);
+    if (!pk) throw new Error('Unknown post id');
+    // 1) Check first: it still exists, it is yours, it is not pinned.
+    const info = await igApi(`/api/v1/media/${pk}/info/`);
+    if (info.status === 429 || (info.json && IG_LIMIT_TEXT.test(JSON.stringify(info.json.message || info.json.feedback_title || '')))) throw new SlowDown('Instagram asked to slow down');
+    if (info.status === 404 || (info.json && Array.isArray(info.json.items) && !info.json.items.length)) return 'gone';
+    if (!info.json || !Array.isArray(info.json.items)) throw new ApiUnavailable(`Instagram answered ${info.status}`);
+    const item = info.json.items[0];
+    const owner = (item.user && item.user.username) || (item.owner && item.owner.username) || '';
+    if (!owner || owner.toLowerCase() !== me.toLowerCase()) return 'not-yours';
+    if (keepPinned && Array.isArray(item.timeline_pinned_user_ids) && item.timeline_pinned_user_ids.length) return 'pinned';
+    // 2) Last chance to stop, then the delete itself.
+    halt();
+    const del = await igApi(`/api/v1/web/create/${pk}/delete/`, 'POST');
+    const j = del.json || {};
+    if (del.status === 429 || IG_LIMIT_TEXT.test(`${j.message || ''} ${j.feedback_title || ''} ${j.spam ? 'spam' : ''}`)) throw new SlowDown('Instagram asked to slow down');
+    if (j.did_delete === true || (del.status === 200 && j.status === 'ok')) return 'deleted';
+    if (!del.json) throw new ApiUnavailable(`Instagram answered ${del.status}`);
+    throw new Error(j.message || 'Instagram did not confirm the delete');
+  }
+
+
   /** Where each mode must run, so the right items are on screen. */
   function requiredPage(site, mode, me, viewOrder) {
     if (site === 'x') {
@@ -383,6 +448,75 @@
         items: post.items.map((it, index) => ({ ...it, index })),
       });
     };
+
+    let skipUi = false;
+    // Instagram, with the exact list from the preview: use the direct engine.
+    // Falls back to clicking through the site if Instagram refuses the calls.
+    if (site === 'instagram' && opts.mode === 'posts' && !opts.dryRun && Array.isArray(opts.list) && opts.list.length) {
+      const remaining = new Set(opts.only || opts.list.map((x) => x.id));
+      let usable = true;
+      for (let i = 0; i < opts.list.length && done < max && !signal.stopped; i++) {
+        await signal.waitIfPaused();
+        if (signal.stopped) break;
+        const t = opts.list[i];
+        emit({ type: 'working', id: t.id, thumb: t.thumb, text: t.text });
+        try {
+          await saveFirst(store.get('instagram', t.id));
+          const r = await igApiDeleteOne(t.id, me, opts.keepPinned !== false);
+          remaining.delete(t.id);
+          tried.add(t.id);
+          if (r === 'deleted') {
+            done++;
+            since++;
+            emit({ type: 'item', id: t.id, kind: 'posts', done, thumb: t.thumb, text: t.text });
+          } else {
+            emit({ type: 'skip', id: t.id, reason: { gone: 'already gone', 'not-yours': 'not your post', pinned: 'pinned' }[r] });
+            continue;
+          }
+        } catch (err) {
+          if (err instanceof Stopped || signal.stopped) break;
+          if (err instanceof ApiUnavailable && done === 0) {
+            usable = false; // Instagram refused the direct calls: click through instead
+            break;
+          }
+          if (err instanceof SlowDown) {
+            slowDowns++;
+            const wait = Math.min(600000, limitBase * 2 ** Math.min(slowDowns - 1, 3));
+            gapScale = Math.min(4, gapScale * 1.5);
+            i--; // retry the same post
+            emit({ type: 'limit', ms: wait, site });
+            for (let w = 0; w < wait && !signal.stopped; w += 1000) await A.sleep(1000);
+            continue;
+          }
+          remaining.delete(t.id);
+          tried.add(t.id);
+          errorsInRow++;
+          emit({ type: 'error', id: t.id, message: err.message || String(err), thumb: t.thumb, text: t.text, url: t.url });
+          if (errorsInRow >= 3) {
+            emit({ type: 'stopped', reason: 'Stopped after 3 failures in a row. Try again later.' });
+            signal.stop();
+            break;
+          }
+          await A.sleep(2000);
+          continue;
+        }
+        errorsInRow = 0;
+        slowDowns = Math.max(0, slowDowns - 0.25);
+        if (since >= speed.restEvery) {
+          since = 0;
+          emit({ type: 'rest', ms: speed.rest });
+          for (let w = 0; w < speed.rest && !signal.stopped; w += 500) await A.sleep(500);
+        } else {
+          await A.jitter(speed.gap[0] * gapScale, speed.gap[1] * gapScale);
+        }
+      }
+      if (usable || signal.stopped) {
+        skipUi = true;
+      } else {
+        emit({ type: 'fallback' });
+        opts = { ...opts, only: remaining };
+      }
+    }
 
     /** The next item on screen that should be handled, or null. */
     // X timeline: posts, replies and reposts in one pass, as chosen.
@@ -539,10 +673,12 @@
 
     // Start from the top. Long timelines unload rows that scrolled far away,
     // so a run that starts at the bottom would miss what the preview found.
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    await A.sleep(700);
+    if (!skipUi) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      await A.sleep(700);
+    }
 
-    while (!signal.stopped && done < max) {
+    while (!skipUi && !signal.stopped && done < max) {
       await signal.waitIfPaused();
       if (signal.stopped) break;
       const t = nextTarget();
