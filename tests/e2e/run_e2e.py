@@ -137,8 +137,36 @@ X_DEL_HTML = """<!doctype html><html lang="en"><head><title>X</title></head><bod
 </script></body></html>"""
 
 
+IG_REELS_HTML = """<!doctype html><html><head><title>Instagram</title></head><body>
+<main><div style="display:grid;grid-template-columns:repeat(3,200px);gap:4px">
+  <a href="/jett/reel/ReelLow0001/"><img width="200" height="350" src="https://scontent.cdninstagram.com/v/t51.2885-15/reel_low_cover_n.jpg" /></a>
+  <a href="/jett/reel/ReelTop0002/"><img width="200" height="350" src="https://scontent.cdninstagram.com/v/t51.2885-15/reel_top_cover_n.jpg" /></a>
+  <a href="/jett/reel/ReelMid0003/"><img width="200" height="350" src="https://scontent.cdninstagram.com/v/t51.2885-15/reel_mid_cover_n.jpg" /></a>
+</div></main>
+<script>
+  const x = new XMLHttpRequest();
+  x.open('POST', '/graphql/query');
+  x.onload = () => document.body.dataset.loaded = '1';
+  x.send('reels=1');
+</script></body></html>"""
+
+
+def embed_page(code):
+    ctx = {'gql_data': {'shortcode_media': {'__typename': 'GraphVideo', 'id': '1', 'shortcode': code, 'is_video': True,
+           'display_url': f'https://scontent.cdninstagram.com/v/t51.2885-15/{code}_cover_n.jpg',
+           'video_url': f'https://scontent.cdninstagram.com/o1/v/t16/{code}_full.mp4', 'dimensions': {'width': 720, 'height': 1280},
+           'owner': {'username': 'jett'}}}}
+    return ('<script>window.x = {"contextJSON":' + json.dumps(json.dumps(ctx)) + '};</script>').encode()
+
+
 def respond(url):
     """(status, content type, body) for a requested URL."""
+    if url.startswith('https://www.instagram.com/p/') and '/embed/' in url:
+        return 200, 'text/html', embed_page(url.split('/p/')[1].split('/')[0])
+    if url.startswith('https://www.instagram.com/jett/'):
+        return 200, 'text/html', IG_REELS_HTML.encode()
+    if url.startswith('https://www.instagram.com/graphql/query') and 'jett' in REFERER.get('page', ''):
+        return 200, 'application/json', (FIX / 'ig-reels-grid.json').read_bytes()
     if url.startswith('https://www.instagram.com/graphql/query'):
         return 200, 'application/json', (FIX / 'ig-feed-timeline.json').read_bytes()
     if url.startswith('https://api.x.com/graphql/'):
@@ -165,6 +193,9 @@ def respond(url):
     return 204, 'text/plain', b''
 
 
+REFERER = {}
+
+
 class Handler(BaseHTTPRequestHandler):
     """Stands in for every site: Chrome resolves all host names to this server."""
 
@@ -173,6 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         if length:
             self.rfile.read(length)
         url = f"https://{self.headers.get('host', '').split(':')[0]}{self.path}"
+        REFERER['page'] = self.headers.get('referer', '')
         status, ctype, body = respond(url)
         self.send_response(status)
         self.send_header('content-type', ctype)
@@ -359,14 +391,14 @@ def main():
         time.sleep(0.6)
         sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel' }); }""")
         panel = wait(lambda: page2.evaluate("""() => { const h = document.querySelector('pluck-panel'); if (!h) return null;
-            const s = h.shadowRoot; return { target: s.querySelector('.target strong')?.textContent, count: s.querySelector('#dl-count')?.textContent }; }"""))
+            const s = h.shadowRoot; return { target: s.querySelector('#dl-target')?.textContent, count: s.querySelector('#dl-count')?.textContent }; }"""))
         check('bulk panel: detects the profile', panel and panel['target'] == '@space_photos — posts', str(panel))
         check('bulk panel: counts files already loaded', panel and panel['count'] == '2', str(panel))
         page2.screenshot(path=str(OUT / 'bulk-panel.png'))
         # Download all through the queue.
         before = len(downloads(sw))
         page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-go').click()")
-        done = wait(lambda: page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-sub').textContent.includes('of 2 saved') && document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-count').textContent === '2'"), timeout=10)
+        done = wait(lambda: page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-go').textContent.startsWith('✓ Saved 2')"), timeout=10)
         dbg = page2.evaluate("() => document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-sub').textContent + ' | ' + document.querySelector('pluck-panel').shadowRoot.querySelector('#dl-count').textContent")
         states = [(d['state'], d.get('error')) for d in downloads(sw)]
         hist = sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history||[]).map(e => e.filename))")
@@ -392,6 +424,31 @@ def main():
             check('linkedin: 720p MP4 found in page state and saved', newest and 'mp4-720p' in newest[0]['url'], str([d['url'] for d in newest]))
             check('linkedin: file name uses author and asset id', newest and newest[0]['filename'].replace('\\', '/').endswith('Pluck/linkedin/jane-doe_D5605AQH1a2b3c4d5e_1.mp4'), str([d['filename'] for d in newest]))
         check('linkedin: no page errors', not errors3, '; '.join(errors3))
+
+        # ------------------------------------------- Instagram Reels tab (bug fix)
+        page5 = ctx.new_page()
+        page5.goto('https://www.instagram.com/jett/reels/', wait_until='domcontentloaded')
+        wait(lambda: page5.evaluate("document.body.dataset.loaded === '1'"))
+        time.sleep(0.6)
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://www.instagram.com/jett/*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'download' }); }""")
+        Q = "document.querySelector('pluck-panel').shadowRoot"
+        wait(lambda: page5.evaluate(f"() => !!{Q}.querySelector('#f-sort')"))
+        # Everything (photos + videos): grid reels must count as videos, not photos.
+        page5.evaluate(f"""() => {{ const s = {Q}; const r = s.querySelector('input[value="photos"]'); r.checked = true; r.dispatchEvent(new Event('change')); }}""")
+        time.sleep(0.3)
+        photos_only = page5.evaluate(f"() => {Q}.querySelector('#dl-count').textContent")
+        check('reels tab: grid reels are videos, not photos', photos_only == '0', photos_only)
+        page5.evaluate(f"""() => {{ const s = {Q}; const r = s.querySelector('input[value="all"]'); r.checked = true; r.dispatchEvent(new Event('change'));
+            const so = s.querySelector('#f-sort'); so.value = 'most-viewed'; so.dispatchEvent(new Event('input'));
+            const l = s.querySelector('#f-limit'); l.value = '2'; l.dispatchEvent(new Event('input')); }}""")
+        time.sleep(0.4)
+        tags = page5.evaluate(f"() => [...{Q}.querySelectorAll('#dl-thumbs .tag')].map(t => t.textContent)")
+        check('sort: most viewed first, top 2', tags == ['▶ 5M', '▶ 710K'], str(tags))
+        page5.screenshot(path=str(OUT / 'bulk-sorted.png'))
+        page5.evaluate(f"() => {Q}.querySelector('#dl-go').click()")
+        wait(lambda: page5.evaluate(f"() => {Q}.querySelector('#dl-go').textContent.startsWith('✓ Saved')"), timeout=20)
+        urls = [d['url'] for d in downloads(sw) if 'ReelTop0002' in d['url'] or 'ReelMid0003' in d['url'] or 'reel_' in d['url']]
+        check('reels tab: real MP4s downloaded (not covers), in view order', sorted(u.split('/')[-1] for u in urls) == ['ReelMid0003_full.mp4', 'ReelTop0002_full.mp4'], str(urls))
 
         # ----------------------------------------------------- delete flow (fake X)
         page4 = ctx.new_page()
