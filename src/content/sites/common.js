@@ -83,10 +83,54 @@
     return null;
   }
 
+  /**
+   * Ask the page-world helper (hook.js) for media URLs kept in the page's
+   * React state for this element. Resolves with [] after a short timeout.
+   */
+  function probe(el, timeout = 400) {
+    return new Promise((resolve) => {
+      if (!el || !el.setAttribute) return resolve([]);
+      const token = Math.random().toString(36).slice(2, 12).padEnd(8, '0');
+      let done = false;
+      const finish = (list) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener('pluck:probe-result', onResult);
+        el.removeAttribute('data-pluck-probe');
+        resolve(list);
+      };
+      const onResult = (e) => {
+        try {
+          const r = JSON.parse(e.detail);
+          if (r.token === token) finish(Array.isArray(r.found) ? r.found : []);
+        } catch (_) {
+          /* ignore */
+        }
+      };
+      document.addEventListener('pluck:probe-result', onResult);
+      el.setAttribute('data-pluck-probe', token);
+      document.dispatchEvent(new CustomEvent('pluck:probe', { detail: token }));
+      setTimeout(() => finish([]), timeout);
+    });
+  }
+
+  /** Best progressive video among probe results (resolution from size or the URL). */
+  function bestProbedVideo(list) {
+    const vids = (list || [])
+      .filter((c) => c && c.url && !/\.m3u8|\.mpd|webvtt|caption/i.test(c.url))
+      .map((c) => {
+        const m = c.url.match(/(?:mp4-|\/)(\d{3,4})p\b|\/(\d{3,4})x(\d{3,4})\//);
+        const h = c.height || (m ? Number(m[1] || m[3]) : 0);
+        return { ...c, height: h };
+      });
+    vids.sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+    return vids[0] || null;
+  }
+
   function cookie(name) {
     const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'));
     return m ? decodeURIComponent(m[1]) : '';
   }
 
-  Pluck.sites.common = { findIdNear, bestImgSrc, directVideoSrc, mediaAtPoint, cookie };
+  Pluck.sites.common = { findIdNear, bestImgSrc, directVideoSrc, mediaAtPoint, cookie, probe, bestProbedVideo };
 })(globalThis);

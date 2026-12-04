@@ -9,7 +9,8 @@
   const U = Pluck.util;
   const L = () => Pluck.linkedin;
 
-  const POST_SEL = '[data-urn*="urn:li:activity"], [data-id*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-urn*="urn:li:share"], .feed-shared-update-v2, article';
+  // Old feed: elements carry data-urn. New (2026) feed: each post is a role="listitem".
+  const POST_SEL = '[data-urn*="urn:li:activity"], [data-id*="urn:li:activity"], [data-urn*="urn:li:ugcPost"], [data-urn*="urn:li:share"], .feed-shared-update-v2, [role="listitem"], article';
 
   function postContainer(el) {
     return el.closest(POST_SEL);
@@ -39,10 +40,12 @@
 
   function contextFor(el) {
     const box = postContainer(el);
-    const id = urnOf(box) || pageUrn() || U.assetKey(el.poster || el.src || '').split('.')[0];
-    if (!id) return null;
-    return { site: 'linkedin', kind: 'post', id, author: authorOf(box), el, box };
+    const asset = L().assetIdFromUrl(el.poster || el.currentSrc || el.src || '');
+    const id = urnOf(box) || pageUrn() || asset || 'post';
+    return { site: 'linkedin', kind: 'post', id, asset, author: authorOf(box), el, box };
   }
+
+  const isVideoCover = (el) => el && el.tagName === 'IMG' && /\/videocover/.test(el.currentSrc || el.src || '');
 
   function pageContext() {
     const id = pageUrn();
@@ -61,8 +64,25 @@
     return null;
   }
 
+  /**
+   * The 2026 feed plays videos from a blob and keeps the MP4 addresses only
+   * in the page's React state, so ask the page-world probe for them.
+   */
   async function fallback(ctx) {
-    return fromStore(ctx.el);
+    const cached = fromStore(ctx.el);
+    if (cached) return cached;
+    if (!ctx.el || (ctx.el.tagName !== 'VIDEO' && !isVideoCover(ctx.el))) return null;
+    const best = C.bestProbedVideo(await C.probe(ctx.el));
+    if (!best) return null;
+    const asset = L().assetIdFromUrl(best.url);
+    return U.makePost({
+      site: 'linkedin',
+      id: ctx.id !== 'post' ? ctx.id : asset || 'video',
+      aliases: [asset],
+      author: ctx.author,
+      items: [{ type: 'video', url: best.url, height: best.height, width: best.width }],
+      source: 'page',
+    });
   }
 
   function videoItem(video) {
@@ -76,8 +96,8 @@
   function domPost(ctx) {
     const items = [];
     const box = ctx.box;
-    if (ctx.el && ctx.el.tagName === 'VIDEO') {
-      const v = videoItem(ctx.el);
+    if (ctx.el && (ctx.el.tagName === 'VIDEO' || isVideoCover(ctx.el))) {
+      const v = ctx.el.tagName === 'VIDEO' ? videoItem(ctx.el) : null;
       if (v) items.push(v);
     } else {
       const imgs = box ? [...box.querySelectorAll('img')].filter(isPostImage) : ctx.el ? [ctx.el] : [];
@@ -101,7 +121,7 @@
   function isPostImage(img) {
     const src = img.currentSrc || img.src || '';
     if (!/media\.licdn\.com\/dms\/image/.test(src)) return false;
-    if (/profile-displayphoto|company-logo|profile-framedphoto|-banner/.test(src)) return false;
+    if (/profile-displayphoto|company-logo|profile-framedphoto|displaybackgroundimage|-banner/.test(src)) return false;
     const r = img.getBoundingClientRect();
     return r.width >= 120 && r.height >= 90;
   }
@@ -120,8 +140,9 @@
     fallback,
     domPost,
     accepts,
-    // LinkedIn DOM data is fresher than anything cached, so prefer it for images.
-    preferDom: (ctx) => !!ctx.el && ctx.el.tagName === 'IMG',
+    // LinkedIn DOM data is fresher than anything cached, so prefer it for images
+    // (but a video's cover image stands for the video, which needs the probe).
+    preferDom: (ctx) => !!ctx.el && ctx.el.tagName === 'IMG' && !isVideoCover(ctx.el),
     lookup: (ctx) => fromStore(ctx.el),
     parse: (json, source) => Pluck.linkedin.extractPosts(json, source),
   };

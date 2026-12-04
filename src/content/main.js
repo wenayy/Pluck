@@ -142,7 +142,15 @@
       how = 'fetch';
       if (post) store.add(post);
     }
-    // 4) Whatever the page shows.
+    // 4) A video whose address lives only in the page's own state.
+    if (!post && el && el.tagName === 'VIDEO' && !C.directVideoSrc(el)) {
+      const best = C.bestProbedVideo(await C.probe(el));
+      if (best) {
+        post = U.makePost({ site: ctx.site, id: ctx.id || U.assetKey(best.url), author: ctx.author, items: [{ type: 'video', url: best.url, width: best.width, height: best.height }], source: 'page' });
+        how = 'probe';
+      }
+    }
+    // 5) Whatever the page shows.
     if (!post) {
       post = adapter.domPost(ctx);
       how = 'page';
