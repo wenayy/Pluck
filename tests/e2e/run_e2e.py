@@ -210,9 +210,6 @@ def respond(url):
         return 200, 'text/html', X_HTML.encode()
     if url.startswith('https://www.linkedin.com/'):
         return 200, 'text/html', LI_HTML.encode()
-    if 'slow_' in url:
-        time.sleep(4)  # long enough to cancel it mid-download
-        return 200, 'image/jpeg', PNG
     if '.mp4' in url or '/mp4-' in url:
         return 200, 'video/mp4', MP4
     if any(h in url for h in ('cdninstagram.com', 'fbcdn.net', 'pbs.twimg.com')):
@@ -234,6 +231,20 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(length)
         url = f"https://{self.headers.get('host', '').split(':')[0]}{self.path}"
         REFERER['page'] = self.headers.get('referer', '')
+        if 'slow_' in url:
+            # A file that trickles in over ~10 s, so a test can cancel it mid-download.
+            self.send_response(200)
+            self.send_header('content-type', 'image/jpeg')
+            self.send_header('content-length', str(100 * 1024))
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b'\0' * 1024)
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         status, ctype, body = respond(url)
         self.send_response(status)
         self.send_header('content-type', ctype)
@@ -494,7 +505,16 @@ def main():
             s.querySelector('.filters').open = true;
             const k = s.querySelector('#d-keep'); k.value = 'https://x.com/tester/status/1866000000000001004'; k.dispatchEvent(new Event('input')); }}""")
         sent = page4.evaluate(f"() => {P}.querySelector('#sentence').textContent")
-        check('delete: sentence lists the chosen types', sent == 'Delete your posts, replies and likes, 50 at most. Keeps 1 you protected and your pinned post.', sent)
+        check('delete: sentence lists the chosen types', sent == 'Delete all your posts, replies and likes. Keeps 1 you protected and your pinned post.', sent)
+        page4.evaluate(f"""() => {{ const s = {P}; const w = s.querySelector('#d-when'); w.value = '180'; w.dispatchEvent(new Event('change'));
+            const o = s.querySelector('#d-order'); o.value = 'least-liked'; o.dispatchEvent(new Event('change'));
+            const t = s.querySelector('#d-top'); t.value = '20'; t.dispatchEvent(new Event('input')); }}""")
+        sent3 = page4.evaluate(f"() => {P}.querySelector('#sentence').textContent")
+        check('delete: dropdown filters read as one sentence', sent3.startswith('Delete your 20 least-liked posts, replies and likes older than 6 months (before '), sent3)
+        page4.screenshot(path=str(OUT / 'delete-0-filters.png'))
+        page4.evaluate(f"""() => {{ const s = {P}; const w = s.querySelector('#d-when'); w.value = 'all'; w.dispatchEvent(new Event('change'));
+            const o = s.querySelector('#d-order'); o.value = 'oldest'; o.dispatchEvent(new Event('change'));
+            const t = s.querySelector('#d-top'); t.value = ''; t.dispatchEvent(new Event('input')); }}""")
         btn = page4.evaluate(f"() => {P}.querySelector('#d-find').textContent")
         check('delete: first button clearly says it only previews', btn == 'Preview what will be deleted', btn)
         page4.screenshot(path=str(OUT / 'delete-1-choose.png'))
@@ -506,8 +526,8 @@ def main():
         check('delete preview: nothing deleted yet', st == {'t': 6, 'l': 2}, str(st))
         check('delete preview: no raw log shown', page4.evaluate(f"() => !{P}.querySelector('.log, #d-log')"))
         locked = page4.evaluate(f"() => {P}.querySelector('#p-go').disabled")
-        page4.evaluate(f"""() => {{ const i = {P}.querySelector('#d-confirm'); i.value = 'delete'; i.dispatchEvent(new Event('input')); }}""")
-        check('delete button locked until DELETE is typed', locked and not page4.evaluate(f"() => {P}.querySelector('#p-go').disabled"))
+        page4.evaluate(f"() => {P}.querySelector('#d-fill').click()")
+        check('delete button locked until DELETE is typed or pasted', locked and not page4.evaluate(f"() => {P}.querySelector('#p-go').disabled"))
         page4.screenshot(path=str(OUT / 'delete-2-preview.png'))
         page4.evaluate(f"() => {P}.querySelector('#p-go').click()")
         time.sleep(1.2)
@@ -527,14 +547,23 @@ def main():
             const item = { url: 'https://pbs.twimg.com/media/slow_one?format=jpg&name=orig', type: 'image', index: 0 };
             const a = await Pluck.downloads.downloadNow(s, post, [item], null);
             const b = await Pluck.downloads.downloadNow(s, post, [item], null);  // double click
-            const [d] = await chrome.downloads.search({ url: item.url });
-            await chrome.downloads.cancel(d.id);                                  // like Cancel in the Save dialog
-            return { a, b };
+            // Cancel once Chrome has really started it (a cancel during start-up is ignored).
+            let d;
+            for (let i = 0; i < 50; i++) {
+              [d] = await chrome.downloads.search({ url: item.url });
+              if (d && d.state === 'in_progress' && d.bytesReceived > 0) break;
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            let err = null;
+            try { await chrome.downloads.cancel(d.id); } catch (e) { err = String(e); }  // like Cancel in the Save dialog
+            await new Promise((r) => setTimeout(r, 300));
+            const [after] = await chrome.downloads.search({ id: d.id });
+            return { a, b, err, before: d.state, after: after && after.state, bytes: d.bytesReceived, total: d.totalBytes };
         }""")
         check('double click: the same file is not started twice', res['a']['started'] == 1 and res['b']['skipped'] == 1, str(res))
         time.sleep(1.5)
         names = sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).map(e => e.filename))")
-        check('cancelled download is NOT added to history', not any('tester_999' in n for n in names), str(names[:3]))
+        check('cancelled download is NOT added to history', not any('tester_999' in n for n in names), str(names[:3]) + ' ' + str(res))
         res2 = sw.evaluate("""async () => {
             const s = await chrome.storage.sync.get({ template: 'Pluck/{site}/{author}_{id}_{index}', saveAs: false });
             return Pluck.downloads.downloadNow(s, { site: 'x', id: '1000', author: 'tester', total: 1 },
@@ -554,7 +583,19 @@ def main():
         check('settings: download history listed', n and n >= 4, f'{n} {opt_err}')
         preview = opt.evaluate("document.querySelector('#preview').textContent")
         check('settings: file name preview', preview.startswith('Downloads/Pluck/instagram/natgeo_DfAWxdIFmVB_2'), preview)
+        opt.set_viewport_size({'width': 1280, 'height': 900})
         opt.screenshot(path=str(OUT / 'settings.png'), full_page=True)
+        stats = opt.evaluate("document.querySelector('#sFiles').textContent")
+        check('settings: totals shown', int(stats) >= 4, stats)
+
+        wel = ctx.new_page()
+        wel_err = []
+        wel.on('pageerror', lambda e: wel_err.append(str(e)))
+        wel.set_viewport_size({'width': 1280, 'height': 900})
+        wel.goto(f'chrome-extension://{ext_id}/src/welcome/welcome.html')
+        time.sleep(1.6)
+        wel.screenshot(path=str(OUT / 'welcome.png'), full_page=True)
+        check('welcome page renders without errors', not wel_err and wel.evaluate("document.querySelectorAll('.step').length") == 3, str(wel_err))
 
         # Delete panel is a separate tool from bulk download.
         sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
