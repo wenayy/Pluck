@@ -548,6 +548,19 @@ def main():
         check('delete: exactly the chosen items removed, repost untouched', title == '5 deleted' and st == {'t': ['not mine', 'keep this one', 'friend post I reposted (reposted)'], 'l': 0}, f'{title} {st}')
         page4.screenshot(path=str(OUT / 'delete-4-done.png'))
 
+        # Skip the preview: delete right away (fresh page, only "Posts" ticked).
+        page4.goto('https://x.com/tester/with_replies', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/tester*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
+        wait(lambda: page4.evaluate(f"() => !!{P}.querySelector('#q-go')"))
+        locked = page4.evaluate(f"() => {P}.querySelector('#q-go').disabled")
+        page4.evaluate(f"() => {{ const s = {P}; s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); }}")
+        page4.screenshot(path=str(OUT / 'delete-quick.png'))
+        page4.evaluate(f"() => {P}.querySelector('#q-go').click()")
+        title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=60)
+        left = page4.evaluate("() => window.__state.timeline.map(x => x.text)")
+        check('delete without preview: locked until DELETE, then removes only my posts', locked and title == '3 deleted' and left == ['not mine', 'my reply', 'friend post I reposted'], f'{locked} {title} {left}')
+
         # ---------------------------------------------------- download tracking
         hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
         wait(lambda: all(d['state'] != 'in_progress' for d in downloads(sw)), timeout=10)
