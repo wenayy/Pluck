@@ -4,7 +4,7 @@
  * - Fetches public X syndication data when the page had none.
  * - Keyboard shortcut, right-click menu and download history.
  */
-importScripts('../shared/util.js', '../shared/parsers/x.js');
+importScripts('../shared/util.js', '../shared/parsers/x.js', 'downloads.js');
 
 const U = self.Pluck.util;
 
@@ -15,150 +15,14 @@ const DEFAULTS = {
   saveAs: false,
   sites: {},
 };
-const HISTORY_KEY = 'history';
-const HISTORY_MAX = 300;
+const D = self.Pluck.downloads;
 
 async function getSettings() {
   return chrome.storage.sync.get(DEFAULTS);
 }
 
-async function addHistory(entries) {
-  const { [HISTORY_KEY]: list = [] } = await chrome.storage.local.get(HISTORY_KEY);
-  const next = entries.concat(list).slice(0, HISTORY_MAX);
-  await chrome.storage.local.set({ [HISTORY_KEY]: next });
-}
-
-function isAllowedMediaUrl(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol !== 'https:') return false;
-    return /(^|\.)(cdninstagram\.com|fbcdn\.net|twimg\.com|licdn\.com|threads\.(com|net)|instagram\.com)$/.test(u.hostname);
-  } catch (_) {
-    return false;
-  }
-}
-
-function filenameFor(s, post, it) {
-  return U.buildFilename(s.template, {
-    site: post.site,
-    author: post.author,
-    id: post.id,
-    index: it.index,
-    total: post.total,
-    type: it.type,
-    takenAt: post.takenAt,
-    caption: post.caption,
-    ext: it.ext || U.extFromUrl(it.url, it.type),
-  });
-}
-
-function historyEntry(post, it, filename, id) {
-  return {
-    at: Date.now(),
-    site: post.site,
-    author: post.author || '',
-    id: post.id,
-    type: it.type,
-    filename,
-    thumb: it.thumb || (it.type === 'image' ? it.url : ''),
-    source: post.source || '',
-    downloadId: id,
-  };
-}
-
-async function downloadItems(post, items) {
-  const s = await getSettings();
-  const ids = [];
-  const history = [];
-  for (const it of items) {
-    if (!isAllowedMediaUrl(it.url)) throw new Error('Unexpected file address');
-    const filename = filenameFor(s, post, it);
-    const id = await chrome.downloads.download({
-      url: it.url,
-      filename,
-      saveAs: !!s.saveAs && items.length === 1,
-      conflictAction: 'uniquify',
-    });
-    ids.push(id);
-    history.push(historyEntry(post, it, filename, id));
-  }
-  await addHistory(history);
-  return ids;
-}
-
-// ------------------------------------------------------------ bulk queue ---
-// Bulk jobs can hold thousands of files. Starting them all at once would
-// flood Chrome's download manager and the site's CDN, so files go through a
-// small queue: a few at a time, the next one starting when one finishes.
-const CONCURRENCY = 3;
-const queue = [];
-const active = new Map(); // downloadId -> job
-const jobs = new Map(); // jobId -> { tabId, total, done, failed }
-let historyBuffer = [];
-let historyTimer = 0;
-
-function flushHistorySoon() {
-  if (historyTimer) return;
-  historyTimer = setTimeout(async () => {
-    historyTimer = 0;
-    const batch = historyBuffer;
-    historyBuffer = [];
-    if (batch.length) await addHistory(batch);
-  }, 1500);
-}
-
-function reportJob(job) {
-  if (job.tabId == null) return;
-  chrome.tabs
-    .sendMessage(job.tabId, { type: 'batch-progress', jobId: job.id, total: job.total, done: job.done, failed: job.failed })
-    .catch(() => {});
-}
-
-async function pump() {
-  const s = await getSettings();
-  while (active.size < CONCURRENCY && queue.length) {
-    const task = queue.shift();
-    const job = jobs.get(task.jobId);
-    if (!job || job.cancelled) continue;
-    const filename = filenameFor(s, task.post, task.item);
-    try {
-      const id = await chrome.downloads.download({ url: task.item.url, filename, conflictAction: 'uniquify', saveAs: false });
-      active.set(id, job);
-      historyBuffer.push(historyEntry(task.post, task.item, filename, id));
-      flushHistorySoon();
-    } catch (_) {
-      job.failed++;
-      reportJob(job);
-    }
-  }
-}
-
-chrome.downloads.onChanged.addListener((delta) => {
-  if (!delta.state || !active.has(delta.id)) return;
-  const state = delta.state.current;
-  if (state !== 'complete' && state !== 'interrupted') return;
-  const job = active.get(delta.id);
-  active.delete(delta.id);
-  if (state === 'complete') job.done++;
-  else job.failed++;
-  reportJob(job);
-  pump();
-});
-
-function enqueueBatch(tabId, entries) {
-  const jobId = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const job = { id: jobId, tabId, total: 0, done: 0, failed: 0, cancelled: false };
-  for (const { post, items } of entries) {
-    for (const item of items) {
-      if (!isAllowedMediaUrl(item.url)) continue;
-      queue.push({ jobId, post, item });
-      job.total++;
-    }
-  }
-  jobs.set(jobId, job);
-  pump();
-  return job;
-}
+// Listeners must be registered at the top level so Chrome can wake the worker for them.
+chrome.downloads.onChanged.addListener(D.onChanged(getSettings));
 
 async function xSyndication(id) {
   if (!/^\d{5,25}$/.test(String(id))) throw new Error('Bad tweet id');
@@ -171,22 +35,27 @@ async function xSyndication(id) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || typeof msg !== 'object') return false;
+  const tabId = sender.tab ? sender.tab.id : null;
   if (msg.type === 'download') {
-    downloadItems(msg.post, msg.items)
-      .then((ids) => reply({ ok: true, count: ids.length }))
+    getSettings()
+      .then((s) => D.downloadNow(s, msg.post, msg.items, tabId))
+      .then(({ started, skipped }) => reply({ ok: true, count: started, skipped }))
       .catch((e) => reply({ ok: false, error: e.message || String(e) }));
     return true;
   }
   if (msg.type === 'download-batch') {
-    const job = enqueueBatch(sender.tab ? sender.tab.id : null, msg.entries || []);
+    const job = D.enqueueBatch(tabId, msg.entries || [], getSettings);
     reply({ ok: true, jobId: job.id, total: job.total });
     return false;
   }
   if (msg.type === 'cancel-batch') {
-    const job = jobs.get(msg.jobId);
-    if (job) job.cancelled = true;
+    D.cancelBatch(msg.jobId);
     reply({ ok: true });
     return false;
+  }
+  if (msg.type === 'prune-history') {
+    D.pruneHistory().then((removed) => reply({ ok: true, removed }));
+    return true;
   }
   if (msg.type === 'x:syndication') {
     xSyndication(msg.id)
