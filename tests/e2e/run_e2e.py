@@ -207,7 +207,7 @@ IG_ME_HTML = """<!doctype html><html lang="en"><head><title>Instagram</title></h
   // Your own Instagram profile: a pinned post first, then normal posts.
   // Opening a post shows a dialog that, like the real one, swallows clicks
   // outside it; its "More options" menu leads to Delete and a confirmation.
-  const grid = [{ c: 'PinnedOne01', pinned: true }, { c: 'PostAAAA01' }, { c: 'PostBBBB01' }, { c: 'PostCCCC01' }];
+  const grid = [{ c: 'PinnedOne01', pinned: true, v: '884k' }, { c: 'PostAAAA01', v: '546' }, { c: 'PostBBBB01', v: '60' }, { c: 'PostCCCC01', v: '1.2M' }];
   window.__grid = grid;
   const app = document.getElementById('app');
   const go = (p) => { history.pushState({}, '', p); render(); };
@@ -219,7 +219,7 @@ IG_ME_HTML = """<!doctype html><html lang="en"><head><title>Instagram</title></h
     for (const p of grid) {
       const a = document.createElement('a');
       a.href = `/p/${p.c}/`;
-      a.innerHTML = `<img src="data:," width="100" height="100" alt="${p.c}">${p.pinned ? '<svg aria-label="Pinned post icon"></svg>' : ''}`;
+      a.innerHTML = `<img src="data:," width="100" height="100" alt="${p.c}">${p.pinned ? '<svg aria-label="Pinned post icon"></svg>' : ''}<svg aria-label="View count icon"></svg><span>${p.v}</span>`;
       a.onclick = (e) => { e.preventDefault(); go(`/p/${p.c}/`); };
       app.querySelector('#g').appendChild(a);
     }
@@ -654,11 +654,13 @@ def main():
         wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#d-order')"))
         page7.evaluate(f"""() => {{ const s = {P};
             const o = s.querySelector('#d-order'); o.value = 'least-viewed'; o.dispatchEvent(new Event('change'));
-            const t = s.querySelector('#d-top'); t.value = '1'; t.dispatchEvent(new Event('input'));
+            const t = s.querySelector('#d-top'); t.value = '2'; t.dispatchEvent(new Event('input'));
             s.querySelector('#d-find').click(); }}""")
         wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-preview').hidden"), timeout=30)
+        picked = page7.evaluate(f"() => [...{P}.querySelectorAll('#s-preview .tile')].map(t => t.href || t.getAttribute('href') || t.title || t.textContent)")
         n = page7.evaluate(f"() => {P}.querySelector('#p-count').textContent")
-        check('instagram delete: "least viewed" never picks posts whose views are unknown (incl. pinned)', n == '0', n)
+        joined = ' '.join(map(str, picked))
+        check('instagram delete: least viewed top 2 = the two lowest view counts, pinned left out', n == '2' and 'PostBBBB01' in joined and 'PostAAAA01' in joined and 'PinnedOne01' not in joined, f'{n} {picked}')
 
         # Delete everything without preview, then press Stop while a post is open.
         page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')

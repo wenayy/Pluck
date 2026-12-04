@@ -165,6 +165,24 @@
     return [...document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]')];
   }
 
+  /** A grid tile is pinned when Instagram draws its pin icon on it (inside or next to the link). */
+  function igTilePinned(link) {
+    const parent = link.parentElement;
+    const scopes = [link];
+    if (parent && parent.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]').length === 1) scopes.push(parent);
+    return scopes.some((el) => [...el.querySelectorAll('[aria-label], svg title')].some((x) => /pinned/i.test(x.getAttribute('aria-label') || x.textContent || '')));
+  }
+
+  /** The view count Instagram prints on a Reels tile ("884k", "1.2M", "546"). */
+  function igTileViews(link) {
+    const icon = link.querySelector('svg[aria-label*="view count" i]');
+    if (!icon) return null;
+    const m = A.textOf(link).replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*([kmb])?/i);
+    if (!m) return null;
+    const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || '').toLowerCase()] || 1;
+    return Math.round(parseFloat(m[1]) * mult);
+  }
+
   const IG_POST_RE = /\/(?:p|reel)\/([A-Za-z0-9_-]{5,})/;
 
   /** The post that is open right now (modal or post page), from the URL. */
@@ -254,10 +272,11 @@
   }
 
   /** Date and counts for an item, from whatever the site has sent so far. */
-  function statsFor(site, id, post) {
+  function statsFor(site, id, post, t) {
     const m = site === 'x' && id ? store.getMeta('x', id) : null;
     const pick = (k) => (post && post[k] != null ? post[k] : m && m[k] != null ? m[k] : null);
-    return { takenAt: pick('takenAt'), likes: pick('likes'), views: pick('views') };
+    const views = pick('views') != null ? pick('views') : t && t.tileViews != null ? t.tileViews : null;
+    return { takenAt: pick('takenAt'), likes: pick('likes'), views };
   }
 
   /** Where each mode must run, so the right items are on screen. */
@@ -461,7 +480,7 @@
             emit({ type: 'skip', id: m[1], reason: 'in keep list' });
             continue;
           }
-          if (opts.keepPinned !== false && link.querySelector('svg[aria-label*="inned" i]')) {
+          if (opts.keepPinned !== false && igTilePinned(link)) {
             emit({ type: 'skip', id: m[1], reason: 'pinned' });
             continue;
           }
@@ -476,7 +495,8 @@
           }
           if (opts.only && !opts.only.has(m[1])) continue;
           const img = link.querySelector('img');
-          return { el: link, id: m[1], post, thumb: img ? img.currentSrc || img.src : '', text: (img && img.alt) || '', url: `https://www.instagram.com/p/${m[1]}/`, run: () => IG_ACTIONS.posts.run(link, m[1], signal) };
+          const tileViews = igTileViews(link);
+          return { el: link, id: m[1], post, tileViews, thumb: img ? img.currentSrc || img.src : '', text: (img && img.alt) || '', url: `https://www.instagram.com/p/${m[1]}/`, run: () => IG_ACTIONS.posts.run(link, m[1], signal) };
         }
         return null;
       }
@@ -543,7 +563,7 @@
       if (t.el) t.el.scrollIntoView({ block: 'center' });
       if (opts.dryRun) {
         done++;
-        emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url, ...statsFor(site, t.id, t.post) });
+        emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, dryRun: true, done, thumb: t.thumb, text: t.text, url: t.url, ...statsFor(site, t.id, t.post, t) });
         await A.sleep(60);
         continue;
       }
@@ -603,5 +623,5 @@
   }
 
   Pluck.bulk = Pluck.bulk || {};
-  Pluck.bulk.remove = { run, goTo, requiredPage, onRequiredPage, xMe, igMe, parseKeepList, inDateRange, SPEEDS };
+  Pluck.bulk.remove = { igTilePinned, igTileViews, run, goTo, requiredPage, onRequiredPage, xMe, igMe, parseKeepList, inDateRange, SPEEDS };
 })(globalThis);
