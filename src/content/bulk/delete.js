@@ -169,69 +169,7 @@
     A.realClick(confirm);
   }
 
-  // ------------------------------------------------- Instagram highlights ---
-  /**
-   * The highlight circles on your own profile (not the "New" button).
-   * Instagram renders each as a list item with a cover image and a title.
-   */
-  function igHighlightTray() {
-    const out = [];
-    const seen = new Set();
-    const grid = document.querySelector('main a[href*="/p/"], main a[href*="/reel/"]');
-    for (const li of document.querySelectorAll('main li, main [role="menuitem"]')) {
-      if (grid && li.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_PRECEDING) continue; // below the posts
-      const img = li.querySelector('img');
-      const title = A.textOf(li).split('\n')[0].trim();
-      if (!img || !title || /^new$/i.test(title)) continue;
-      const link = li.querySelector('a[href*="/stories/highlights/"]');
-      const m = link && link.getAttribute('href').match(/highlights\/(\d+)/);
-      const id = m ? m[1] : `title:${title}`;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      out.push({ el: link || li.querySelector('[role="button"]') || li, id, title, thumb: img.currentSrc || img.src });
-    }
-    return out;
-  }
-
-  async function igDeleteOpenHighlight() {
-    const svg = await A.waitFor(
-      () => [...document.querySelectorAll('svg[aria-label]')].find((s) => /^(menu|more options|options|more)$/i.test(s.getAttribute('aria-label'))),
-      { timeout: 6000 }
-    );
-    if (!svg) throw new Error('Highlight menu not found');
-    A.realClick(svg.closest('button, [role="button"]') || svg);
-    const del = await A.waitFor(() => A.buttonByText(document, ['Delete highlight', 'Delete'], 'button, [role="button"]'));
-    if (!del) throw new Error('"Delete highlight" not found (is this your highlight?)');
-    A.realClick(del);
-    const confirm = await A.waitFor(() => {
-      for (const d of document.querySelectorAll('[role="dialog"]')) {
-        const b = A.buttonByText(d, ['Delete', 'Delete highlight'], 'button');
-        if (b && b !== del) return b;
-      }
-      return null;
-    });
-    if (!confirm) throw new Error('Confirmation did not appear');
-    A.realClick(confirm);
-  }
-
   const IG_ACTIONS = {
-    highlights: {
-      /** Open the highlight from the profile, delete it, wait for the viewer to close. */
-      async run(item, profilePath) {
-        A.realClick(item.el);
-        const opened = await A.waitFor(() => /\/stories\/highlights\//.test(location.pathname), { timeout: 8000 });
-        if (!opened) throw new Error('Could not open the highlight');
-        await A.jitter(600, 1000);
-        await igDeleteOpenHighlight();
-        const back = await A.waitFor(() => !/\/stories\/highlights\//.test(location.pathname), { timeout: 10000 });
-        if (!back) {
-          A.pressEscape();
-          throw new Error('Instagram did not confirm the delete');
-        }
-        if (location.pathname.replace(/\/+$/, '') !== profilePath.replace(/\/+$/, '')) await goTo(profilePath);
-        await A.waitFor(() => igHighlightTray().every((h) => h.id !== item.id), { timeout: 6000 });
-      },
-    },
     posts: {
       async run(link, code) {
         A.realClick(link);
@@ -295,7 +233,6 @@
     if (site === 'instagram') {
       if (mode === 'posts') return { path: `/${me}/`, label: 'your profile' };
       if (mode === 'stories') return { path: `/stories/${me}/`, label: 'your story' };
-      if (mode === 'highlights') return { path: `/${me}/`, label: 'your profile' };
     }
     return null;
   }
@@ -500,21 +437,6 @@
         }
         return null;
       }
-      if (site === 'instagram' && opts.mode === 'highlights') {
-        const keepNames = new Set(String(opts.keep || '').split('\n').map((l) => l.trim().toLowerCase()).filter((l) => l && !/^https?:/.test(l)));
-        for (const h of igHighlightTray()) {
-          if (tried.has(h.id)) continue;
-          tried.add(h.id);
-          if (keep.has(h.id) || keepNames.has(h.title.toLowerCase())) {
-            emit({ type: 'skip', id: h.id, reason: 'in keep list' });
-            continue;
-          }
-          if (opts.only && !opts.only.has(h.id)) continue;
-          const profile = `/${me}/`;
-          return { el: h.el, kind: 'highlights', id: h.id, thumb: h.thumb, text: h.title, url: '', run: () => IG_ACTIONS.highlights.run(h, profile) };
-        }
-        return null;
-      }
       if (site === 'instagram' && opts.mode === 'stories') {
         const m = location.pathname.match(/^\/stories\/[\w.]+\/(\d+)/);
         const id = m ? m[1] : null;
@@ -552,7 +474,7 @@
       if (signal.stopped) break;
       const t = nextTarget();
       if (!t) {
-        if (site === 'instagram' && (opts.mode === 'stories' || opts.mode === 'highlights')) break;
+        if (site === 'instagram' && opts.mode === 'stories') break;
         // Keep scrolling until the end of the list: stop only after the page
         // stayed at the bottom with no new rows for a few tries.
         if (opts.only && found >= opts.only.size) break;

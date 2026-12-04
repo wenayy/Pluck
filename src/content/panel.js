@@ -466,8 +466,8 @@
     const kindsList =
       site === 'x'
         ? [['posts', 'Posts'], ['replies', 'Replies'], ['reposts', 'Reposts'], ['likes', 'Likes']]
-        : [['posts', 'Posts & reels'], ['stories', 'Stories'], ['highlights', 'Highlights']];
-    const WORDS = { highlights: ['highlight', 'highlights'], posts: ['post', 'posts'], replies: ['reply', 'replies'], reposts: ['repost', 'reposts'], likes: ['like', 'likes'], stories: ['story', 'stories'] };
+        : [['posts', 'Posts & reels'], ['stories', 'Stories']];
+    const WORDS = { posts: ['post', 'posts'], replies: ['reply', 'replies'], reposts: ['repost', 'reposts'], likes: ['like', 'likes'], stories: ['story', 'stories'] };
     const word = (k, n) => WORDS[k][n === 1 ? 0 : 1];
     const breakdown = (items) => {
       const by = {};
@@ -590,7 +590,7 @@
       const m = mode();
       const k = kinds();
       if (!k.length) return 'Pick at least one thing to delete.';
-      const names = k.map((x) => ({ posts: site === 'x' ? 'posts' : 'posts and reels', replies: 'replies', reposts: 'reposts', likes: 'likes', stories: 'stories', highlights: 'highlights' })[x]);
+      const names = k.map((x) => ({ posts: site === 'x' ? 'posts' : 'posts and reels', replies: 'replies', reposts: 'reposts', likes: 'likes', stories: 'stories'})[x]);
       const what = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
       const age = $('#d-when').value;
       let when = '';
