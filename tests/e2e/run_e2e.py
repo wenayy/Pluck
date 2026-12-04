@@ -188,10 +188,59 @@ def embed_page(code):
     return ('<script>window.x = {"contextJSON":' + json.dumps(json.dumps(ctx)) + '};</script>').encode()
 
 
+IG_HL_HTML = """<!doctype html><html lang="en"><head><title>Instagram</title></head><body>
+<main id="app"></main>
+<script>
+  // Stand-in for your own Instagram profile: a highlights tray, and a viewer
+  // whose menu has "Delete highlight" with a confirmation, like the real one.
+  const hl = [{ id: '901', title: 'Relapse' }, { id: '902', title: 'Travel' }, { id: '903', title: 'Keep me' }];
+  const app = document.getElementById('app');
+  const go = (p) => { history.pushState({}, '', p); render(); };
+  function render() {
+    app.textContent = '';
+    const m = location.pathname.match(/highlights\/(\d+)/);
+    if (!m) {
+      app.innerHTML = '<header><a href="/accounts/edit/">Edit profile</a></header><ul id="tray"></ul><div><a href="/p/GridPost01/"><img src="data:," width="200" height="200"></a></div>';
+      const tray = app.querySelector('#tray');
+      for (const h of hl) {
+        const li = document.createElement('li');
+        li.innerHTML = `<a href="/stories/highlights/${h.id}/"><img src="data:," width="60" height="60"><div>${h.title}</div></a>`;
+        li.querySelector('a').onclick = (e) => { e.preventDefault(); go(`/stories/highlights/${h.id}/`); };
+        tray.appendChild(li);
+      }
+      const n = document.createElement('li');
+      n.innerHTML = '<div role="button"><img src="data:," width="60" height="60"><div>New</div></div>';
+      tray.appendChild(n);
+      return;
+    }
+    app.innerHTML = '<div class="viewer"><button><svg aria-label="Menu" width="20" height="20"></svg></button></div>';
+    app.querySelector('button').onclick = () => {
+      const d = document.createElement('div');
+      d.setAttribute('role', 'dialog');
+      d.innerHTML = '<button>Delete highlight</button><button>Cancel</button>';
+      document.body.appendChild(d);
+      d.firstChild.onclick = () => {
+        d.remove();
+        const c = document.createElement('div');
+        c.setAttribute('role', 'dialog');
+        c.innerHTML = '<p>Delete highlight?</p><button>Delete</button><button>Cancel</button>';
+        document.body.appendChild(c);
+        c.querySelector('button').onclick = () => { c.remove(); hl.splice(hl.findIndex((h) => h.id === m[1]), 1); go('/hlme/'); };
+      };
+    };
+  }
+  window.addEventListener('popstate', render);
+  window.__hl = hl;
+  render();
+</script></body></html>"""
+
+
 def respond(url):
     """(status, content type, body) for a requested URL."""
     if url.startswith('https://www.instagram.com/p/') and '/embed/' in url:
         return 200, 'text/html', embed_page(url.split('/p/')[1].split('/')[0])
+    if url.startswith('https://www.instagram.com/hlme') or url.startswith('https://www.instagram.com/stories/highlights/'):
+        return 200, 'text/html', IG_HL_HTML.encode()
     if url.startswith('https://www.instagram.com/jett/'):
         return 200, 'text/html', IG_REELS_HTML.encode()
     if url.startswith('https://www.instagram.com/graphql/query') and 'jett' in REFERER.get('page', ''):
@@ -560,6 +609,25 @@ def main():
         title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=60)
         left = page4.evaluate("() => window.__state.timeline.map(x => x.text)")
         check('delete without preview: locked until DELETE, then removes only my posts', locked and title == '3 deleted' and left == ['not mine', 'my reply', 'friend post I reposted'], f'{locked} {title} {left}')
+
+        # ------------------------------------------- Instagram highlights delete
+        page6 = ctx.new_page()
+        page6.goto('https://www.instagram.com/hlme/', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://www.instagram.com/hlme*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
+        H = "document.querySelector('pluck-panel').shadowRoot"
+        wait(lambda: page6.evaluate(f"() => !!{H}.querySelector('input[name=kind][value=highlights]')"))
+        page6.evaluate(f"""() => {{ const s = {H}; const r = s.querySelector('input[name=kind][value=highlights]'); r.checked = true; r.dispatchEvent(new Event('change'));
+            s.querySelector('.filters').open = true; const k = s.querySelector('#d-keep'); k.value = 'Keep me'; k.dispatchEvent(new Event('input')); }}""")
+        time.sleep(0.3)
+        page6.evaluate(f"() => {H}.querySelector('#d-find').click()")
+        prev = wait(lambda: page6.evaluate(f"() => !{H}.querySelector('#s-preview').hidden && {H}.querySelector('#p-label').textContent"), timeout=30)
+        check('highlights: preview lists highlights, "New" ignored, keep-by-name respected', prev and prev.endswith('2 highlights'), str(prev))
+        page6.evaluate(f"() => {{ {H}.querySelector('#d-fill').click(); {H}.querySelector('#p-go').click(); }}")
+        title = wait(lambda: page6.evaluate(f"() => !{H}.querySelector('#s-done').hidden && {H}.querySelector('#d-title').textContent"), timeout=60)
+        left = page6.evaluate("() => window.__hl.map(h => h.title)")
+        check('highlights: deleted through the real menu flow, kept one stays', title == '2 deleted' and left == ['Keep me'], f'{title} {left}')
+        page6.screenshot(path=str(OUT / 'highlights-done.png'))
 
         # ---------------------------------------------------- download tracking
         hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
