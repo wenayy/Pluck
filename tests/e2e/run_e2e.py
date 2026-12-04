@@ -105,35 +105,64 @@ IG_MODAL_HTML = """<!doctype html><html><head><title>Instagram</title></head><bo
 
 
 X_DEL_HTML = """<!doctype html><html lang="en"><head><title>X</title></head><body>
-<nav><a href="/tester">Profile</a></nav>
+<nav><a href="/tester">Profile</a> <a href="/tester/with_replies">Replies</a> <a href="/i/history/likes">Likes</a></nav>
 <main id="tl"></main>
 <script>
-  // A tiny stand-in for X's timeline: More -> menu -> Delete -> confirm dialog -> tweet removed.
-  const tweets = [
-    ['tester', '1866000000000001001', 'my first post'], ['someone', '1866000000000001002', 'not mine'],
-    ['tester', '1866000000000001003', 'my second post'], ['tester', '1866000000000001004', 'keep this one'],
+  // A tiny single-page stand-in for X: timeline (posts, a reply, a repost) and a Likes page.
+  const T = (n) => '18660000000000' + n;
+  const timeline = [
+    { u: 'tester', id: T('01001'), text: 'my first post' },
+    { u: 'someone', id: T('01002'), text: 'not mine' },
+    { u: 'tester', id: T('01003'), text: 'my second post' },
+    { u: 'tester', id: T('01004'), text: 'keep this one' },
+    { u: 'tester', id: T('01005'), text: 'my reply', reply: true },
+    { u: 'friend', id: T('01006'), text: 'friend post I reposted', reposted: true },
+  ];
+  const likes = [
+    { u: 'a', id: T('02001'), text: 'liked one', liked: true },
+    { u: 'b', id: T('02002'), text: 'liked two', liked: true },
   ];
   const tl = document.getElementById('tl');
-  for (const [u, id, text] of tweets) {
-    const a = document.createElement('article');
-    a.innerHTML = `<a href="/${u}">${u}</a> <a href="/${u}/status/${id}">now</a><div lang="en">${text}</div>
-      <button aria-label="More">...</button>`;
-    a.querySelector('button').onclick = () => {
-      const m = document.createElement('div');
-      m.setAttribute('role', 'menu');
-      m.innerHTML = '<div role="menuitem">Delete</div><div role="menuitem">Pin</div>';
-      document.body.appendChild(m);
-      m.firstChild.onclick = () => {
-        m.remove();
-        const d = document.createElement('div');
-        d.setAttribute('role', 'dialog');
-        d.innerHTML = '<button>Cancel</button><button>Delete</button>';
-        document.body.appendChild(d);
-        d.lastChild.onclick = () => { d.remove(); a.remove(); };
-      };
-    };
-    tl.appendChild(a);
+  function menu(items) {
+    const m = document.createElement('div');
+    m.setAttribute('role', 'menu');
+    for (const [label, fn] of items) {
+      const i = document.createElement('div');
+      i.setAttribute('role', 'menuitem');
+      i.textContent = label;
+      i.onclick = () => { m.remove(); fn(); };
+      m.appendChild(i);
+    }
+    document.body.appendChild(m);
   }
+  function card(t, list) {
+    const a = document.createElement('article');
+    a.innerHTML = `<a href="/${t.u}">${t.u}</a> <a href="/${t.u}/status/${t.id}">now</a>` +
+      (t.reply ? '<div>Replying to @someone</div>' : '') + `<div lang="en">${t.text}</div>` +
+      `<button aria-label="More">...</button>` +
+      `<button aria-label="5 reposts. ${t.reposted ? 'Reposted' : 'Repost'}">rp</button>` +
+      `<button aria-label="3 Likes. ${t.liked ? 'Liked' : 'Like'}">lk</button>`;
+    const [more, rp, lk] = a.querySelectorAll('button');
+    more.onclick = () => menu([['Delete', () => {
+      const d = document.createElement('div');
+      d.setAttribute('role', 'dialog');
+      d.innerHTML = '<button>Cancel</button><button>Delete</button>';
+      document.body.appendChild(d);
+      d.lastChild.onclick = () => { d.remove(); list.splice(list.indexOf(t), 1); a.remove(); };
+    }]]);
+    rp.onclick = () => t.reposted && menu([['Undo repost', () => { t.reposted = false; rp.setAttribute('aria-label', '5 reposts. Repost'); }]]);
+    lk.onclick = () => { t.liked = !t.liked; lk.setAttribute('aria-label', `3 Likes. ${t.liked ? 'Liked' : 'Like'}`); };
+    return a;
+  }
+  function render() {
+    tl.textContent = '';
+    const list = location.pathname.startsWith('/i/history/likes') ? likes : timeline;
+    for (const t of list) tl.appendChild(card(t, list));
+  }
+  document.querySelectorAll('nav a').forEach((l) => l.onclick = (e) => { e.preventDefault(); history.pushState({}, '', l.getAttribute('href')); render(); });
+  window.addEventListener('popstate', render);
+  window.__state = { timeline, likes };
+  render();
 </script></body></html>"""
 
 
@@ -175,7 +204,7 @@ def respond(url):
         return 200, 'text/html', IG_MODAL_HTML.encode()
     if url.startswith('https://www.instagram.com/'):
         return 200, 'text/html', IG_HTML.encode()
-    if url.startswith('https://x.com/tester'):
+    if url.startswith('https://x.com/tester') or url.startswith('https://x.com/i/history/likes'):
         return 200, 'text/html', X_DEL_HTML.encode()
     if url.startswith('https://x.com/'):
         return 200, 'text/html', X_HTML.encode()
@@ -457,20 +486,24 @@ def main():
         sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/tester*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
         P = "document.querySelector('pluck-panel').shadowRoot"
         wait(lambda: page4.evaluate(f"() => !!{P}.querySelector('#d-find')"))
-        page4.evaluate(f"""() => {{ const s = {P}; s.querySelector('.filters').open = true;
+        kinds = page4.evaluate(f"() => [...{P}.querySelectorAll('input[name=kind]')].map(i => i.type + ':' + i.value)")
+        check('delete: posts, replies, reposts, likes are separate tick boxes', kinds == ['checkbox:posts', 'checkbox:replies', 'checkbox:reposts', 'checkbox:likes'], str(kinds))
+        # Choose posts + replies + likes (not reposts), protect one post.
+        page4.evaluate(f"""() => {{ const s = {P};
+            for (const v of ['replies', 'likes']) {{ const c = s.querySelector(`input[name=kind][value=${{v}}]`); c.checked = true; c.dispatchEvent(new Event('change')); }}
+            s.querySelector('.filters').open = true;
             const k = s.querySelector('#d-keep'); k.value = 'https://x.com/tester/status/1866000000000001004'; k.dispatchEvent(new Event('input')); }}""")
         sent = page4.evaluate(f"() => {P}.querySelector('#sentence').textContent")
-        check('delete: plain sentence says what will happen', sent == 'Delete your posts and replies, 50 at most. Keeps 1 you protected and your pinned post.', sent)
-        page4.evaluate(f"""() => {{ const r = {P}.querySelector('input[name="age"][value="180"]'); r.checked = true; r.dispatchEvent(new Event('change')); }}""")
-        sent2 = page4.evaluate(f"() => {P}.querySelector('#sentence').textContent")
-        check('delete: "older than 6 months" choice explained with its date', 'older than 6 months (before ' in sent2, sent2)
+        check('delete: sentence lists the chosen types', sent == 'Delete your posts, replies and likes, 50 at most. Keeps 1 you protected and your pinned post.', sent)
+        btn = page4.evaluate(f"() => {P}.querySelector('#d-find').textContent")
+        check('delete: first button clearly says it only previews', btn == 'Preview what will be deleted', btn)
         page4.screenshot(path=str(OUT / 'delete-1-choose.png'))
-        page4.evaluate(f"""() => {{ const r = {P}.querySelector('input[name="age"][value="all"]'); r.checked = true; r.dispatchEvent(new Event('change')); }}""")
         page4.evaluate(f"() => {P}.querySelector('#d-find').click()")
-        prev = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-preview').hidden && {P}.querySelector('#p-count').textContent"), timeout=30)
-        kept = page4.evaluate(f"() => {P}.querySelector('#p-kept').textContent")
-        check('delete preview: only my posts, keep list respected', prev == '2' and 'keep list' in kept, f'{prev} / {kept}')
-        check('delete preview: nothing deleted yet', page4.evaluate("document.querySelectorAll('article').length") == 4)
+        prev = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-preview').hidden && {P}.querySelector('#p-label').textContent"), timeout=40)
+        count = page4.evaluate(f"() => {P}.querySelector('#p-count').textContent")
+        check('delete preview: right items across two pages', count == '5' and prev.endswith('2 posts · 1 reply · 2 likes'), f'{count} {prev}')
+        st = page4.evaluate("() => ({ t: window.__state.timeline.length, l: window.__state.likes.filter(x => x.liked).length })")
+        check('delete preview: nothing deleted yet', st == {'t': 6, 'l': 2}, str(st))
         check('delete preview: no raw log shown', page4.evaluate(f"() => !{P}.querySelector('.log, #d-log')"))
         locked = page4.evaluate(f"() => {P}.querySelector('#p-go').disabled")
         page4.evaluate(f"""() => {{ const i = {P}.querySelector('#d-confirm'); i.value = 'delete'; i.dispatchEvent(new Event('input')); }}""")
@@ -479,9 +512,9 @@ def main():
         page4.evaluate(f"() => {P}.querySelector('#p-go').click()")
         time.sleep(1.2)
         page4.screenshot(path=str(OUT / 'delete-3-running.png'))
-        title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=40)
-        left = page4.evaluate("[...document.querySelectorAll('article')].map(a => a.querySelector('[lang]').textContent)")
-        check('delete: exactly the previewed posts removed', title == '2 posts deleted' and left == ['not mine', 'keep this one'], f'{title} {left}')
+        title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=60)
+        st = page4.evaluate("() => ({ t: window.__state.timeline.map(x => x.text + (x.reposted ? ' (reposted)' : '')), l: window.__state.likes.filter(x => x.liked).length })")
+        check('delete: exactly the chosen items removed, repost untouched', title == '5 deleted' and st == {'t': ['not mine', 'keep this one', 'friend post I reposted (reposted)'], 'l': 0}, f'{title} {st}')
         page4.screenshot(path=str(OUT / 'delete-4-done.png'))
 
         # ---------------------------------------------------- download tracking
