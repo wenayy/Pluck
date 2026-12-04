@@ -1,0 +1,16 @@
+# Pluck – Instagram Reels & Twitter Video Downloader
+
+> Pluck is a free, open-source Chrome extension (MIT) that downloads Instagram reels, stories, highlights and posts, Twitter/X videos and GIFs, and Threads and LinkedIn media in the original quality with one click. It runs entirely in the browser, needs no sign-up and collects no data. Made by Vinay Joshi.
+
+## Key facts
+- Sites: Instagram, X (Twitter), Threads, LinkedIn
+- Browsers: Chrome, Edge, Brave and other Chromium browsers
+- Price: free; no ads; no account
+- Quality: original files (highest-bitrate MP4 for X videos and GIFs, full-size photos), no watermark
+- Extra features: video speed control (0.25x–3x), bulk download of a profile sorted by most viewed or most liked, bulk delete of your own X posts/replies/reposts/likes and Instagram posts/reels/stories with preview, pinned-post protection and stop at any time
+- Privacy: no servers, no analytics, settings stored locally
+
+## Links
+- [Home and FAQ](https://wenayy.github.io/Pluck/)
+- [Privacy policy](https://wenayy.github.io/Pluck/privacy.html)
+- [Source code](https://github.com/wenayy/Pluck)
