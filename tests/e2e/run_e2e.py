@@ -201,10 +201,64 @@ def embed_page(code):
     return ('<script>window.x = {"contextJSON":' + json.dumps(json.dumps(ctx)) + '};</script>').encode()
 
 
+IG_ME_HTML = """<!doctype html><html lang="en"><head><title>Instagram</title></head><body>
+<main id="app"></main>
+<script>
+  // Your own Instagram profile: a pinned post first, then normal posts.
+  // Opening a post shows a dialog that, like the real one, swallows clicks
+  // outside it; its "More options" menu leads to Delete and a confirmation.
+  const grid = [{ c: 'PinnedOne01', pinned: true }, { c: 'PostAAAA01' }, { c: 'PostBBBB01' }, { c: 'PostCCCC01' }];
+  window.__grid = grid;
+  const app = document.getElementById('app');
+  const go = (p) => { history.pushState({}, '', p); render(); };
+  function trap(e) { if (!e.target.closest('[role=dialog]')) { e.stopImmediatePropagation(); e.preventDefault(); } }
+  function render() {
+    document.querySelectorAll('[role=dialog]').forEach((d) => d.remove());
+    document.removeEventListener('click', trap, true);
+    app.innerHTML = '<header><a href="/accounts/edit/">Edit profile</a></header><div id="g"></div>';
+    for (const p of grid) {
+      const a = document.createElement('a');
+      a.href = `/p/${p.c}/`;
+      a.innerHTML = `<img src="data:," width="100" height="100" alt="${p.c}">${p.pinned ? '<svg aria-label="Pinned post icon"></svg>' : ''}`;
+      a.onclick = (e) => { e.preventDefault(); go(`/p/${p.c}/`); };
+      app.querySelector('#g').appendChild(a);
+    }
+    const m = location.pathname.match(/^\\/p\\/([\\w-]+)/);
+    if (!m) return;
+    document.addEventListener('click', trap, true);
+    const d = document.createElement('div');
+    d.setAttribute('role', 'dialog');
+    d.innerHTML = '<article><button><svg aria-label="More options"></svg></button></article>';
+    document.body.appendChild(d);
+    d.querySelector('button').onclick = () => setTimeout(() => {
+      const menu = document.createElement('div');
+      menu.setAttribute('role', 'dialog');
+      menu.innerHTML = '<button>Delete</button><button>Cancel</button>';
+      document.body.appendChild(menu);
+      menu.firstChild.onclick = () => setTimeout(() => {
+        menu.remove();
+        const c = document.createElement('div');
+        c.setAttribute('role', 'dialog');
+        c.innerHTML = '<p>Delete post?</p><button>Delete</button><button>Cancel</button>';
+        document.body.appendChild(c);
+        c.firstElementChild.nextElementSibling.onclick = () => setTimeout(() => {
+          grid.splice(grid.findIndex((p) => p.c === m[1]), 1);
+          go('/igme/');
+        }, 300);
+      }, 300);
+    }, 300);
+  }
+  window.addEventListener('popstate', render);
+  render();
+</script></body></html>"""
+
+
 def respond(url):
     """(status, content type, body) for a requested URL."""
     if url.startswith('https://www.instagram.com/p/') and '/embed/' in url:
         return 200, 'text/html', embed_page(url.split('/p/')[1].split('/')[0])
+    if url.startswith('https://www.instagram.com/igme') or (url.startswith('https://www.instagram.com/p/') and '/embed/' not in url and 'IGME' in REFERER.get('page', '')):
+        return 200, 'text/html', IG_ME_HTML.encode()
     if url.startswith('https://www.instagram.com/jett/'):
         return 200, 'text/html', IG_REELS_HTML.encode()
     if url.startswith('https://www.instagram.com/graphql/query') and 'jett' in REFERER.get('page', ''):
@@ -590,6 +644,36 @@ def main():
         if not saw: print('TITLES', titles, page4.evaluate("() => window.__limited"))
         check('rate limit: waits when X says slow down, then finishes all', saw and title == '3 deleted' and left == 0, f'{saw} {title} {left}')
         sw.evaluate("() => chrome.storage.local.remove('pluckTestLimitMs')")
+
+        # ------------------------------------- Instagram delete: safety + Stop
+        page7 = ctx.new_page()
+        page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        open_del = """async () => { const [t] = await chrome.tabs.query({ url: 'https://www.instagram.com/igme*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }"""
+        sw.evaluate(open_del)
+        wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#d-order')"))
+        page7.evaluate(f"""() => {{ const s = {P};
+            const o = s.querySelector('#d-order'); o.value = 'least-viewed'; o.dispatchEvent(new Event('change'));
+            const t = s.querySelector('#d-top'); t.value = '1'; t.dispatchEvent(new Event('input'));
+            s.querySelector('#d-find').click(); }}""")
+        wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-preview').hidden"), timeout=30)
+        n = page7.evaluate(f"() => {P}.querySelector('#p-count').textContent")
+        check('instagram delete: "least viewed" never picks posts whose views are unknown (incl. pinned)', n == '0', n)
+
+        # Delete everything without preview, then press Stop while a post is open.
+        page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate(open_del)
+        wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#q-go')"))
+        page7.evaluate(f"() => {{ const s = {P}; s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}")
+        wait(lambda: page7.evaluate("() => location.pathname.startsWith('/p/') && !!document.querySelector('[role=dialog]')"), timeout=20)
+        box = page7.evaluate(f"() => {{ const r = {P}.querySelector('#r-stop').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }}")
+        page7.mouse.click(box[0], box[1])
+        title = wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=20)
+        time.sleep(3)
+        left = page7.evaluate("() => window.__grid.map(p => p.c)")
+        check('instagram delete: Stop works while a post dialog is open; nothing more is deleted', len(left) >= 3 and 'PinnedOne01' in left, f'{title} {left}')
+        check('instagram delete: pinned post is never deleted', 'PinnedOne01' in left, str(left))
 
         # ---------------------------------------------------- download tracking
         hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
