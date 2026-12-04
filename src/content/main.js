@@ -1,0 +1,423 @@
+/*
+ * Pluck content script entry point.
+ *
+ * 1. Collect media data: from the page's own API responses (hook.js),
+ *    and from JSON the server embedded in the HTML.
+ * 2. Show a download button on the photo/video under the pointer.
+ * 3. On click, find the best file for that media and ask the background
+ *    worker to save it.
+ */
+(function (root) {
+  'use strict';
+
+  const Pluck = root.Pluck;
+  if (!Pluck || root.__pluckContent) return;
+  root.__pluckContent = true;
+
+  const U = Pluck.util;
+  const C = Pluck.sites.common;
+  const ui = Pluck.ui;
+  const store = Pluck.store;
+
+  const adapter = ['instagram', 'threads', 'x', 'linkedin'].map((k) => Pluck.sites[k]).find((a) => a && a.matches(location.hostname));
+  if (!adapter) return;
+
+  let settings = { enabled: true, showButton: true, sites: {} };
+  const stats = { responses: 0, ssr: 0, posts: 0 };
+
+  // ---------------------------------------------------------------- settings
+  function loadSettings() {
+    try {
+      chrome.storage.sync.get({ enabled: true, showButton: true, sites: {} }, (s) => {
+        settings = s || settings;
+        if (!isOn()) ui.hide();
+      });
+      chrome.storage.onChanged.addListener((changes) => {
+        for (const k of Object.keys(changes)) settings[k] = changes[k].newValue;
+        if (!isOn()) ui.hide();
+      });
+    } catch (_) {
+      /* extension reloaded */
+    }
+  }
+  const isOn = () => settings.enabled !== false && (settings.sites || {})[adapter.name] !== false;
+
+  // --------------------------------------------------------------- ingestion
+  function ingest(json, source) {
+    let n = 0;
+    for (const p of adapter.parse(json, source)) if (store.add(p)) n++;
+    if (adapter.parseReels) for (const r of adapter.parseReels(json)) store.addReel(adapter.name, r);
+    stats.posts = store.size();
+    return n;
+  }
+
+  // Responses are parsed when the browser is idle, so scrolling never stutters.
+  // A click that needs data right away drains the queue first (flushQueue).
+  const queue = [];
+  let queueBytes = 0;
+  let idleHandle = 0;
+  const MAX_QUEUE_BYTES = 60 * 1024 * 1024;
+  const idle = root.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8, didTimeout: true }), 50));
+
+  function flushQueue(deadline) {
+    idleHandle = 0;
+    while (queue.length && (!deadline || deadline.didTimeout || deadline.timeRemaining() > 2)) {
+      const body = queue.shift();
+      queueBytes -= body.length;
+      try {
+        for (const json of U.parseJsonLoose(body)) ingest(json, 'page');
+      } catch (_) {
+        /* ignore malformed */
+      }
+    }
+    if (queue.length) idleHandle = idle(flushQueue, { timeout: 1000 });
+  }
+
+  document.addEventListener('pluck:response', (e) => {
+    const detail = e.detail;
+    if (typeof detail !== 'string') return;
+    const nl = detail.indexOf('\n');
+    const body = nl >= 0 ? detail.slice(nl + 1) : detail;
+    stats.responses++;
+    queue.push(body);
+    queueBytes += body.length;
+    while (queueBytes > MAX_QUEUE_BYTES && queue.length > 1) queueBytes -= queue.shift().length;
+    if (!idleHandle) idleHandle = idle(flushQueue, { timeout: 1000 });
+  });
+
+  const scanned = new WeakSet();
+  function scanEmbeddedJson() {
+    const markers = adapter.name === 'x' ? Pluck.x.MARKERS : adapter.name === 'linkedin' ? Pluck.linkedin.MARKERS : Pluck.meta.MARKERS;
+    const nodes = document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"], code[id^="bpr-guid"], code[id^="datalet"]');
+    for (const s of nodes) {
+      if (scanned.has(s)) continue;
+      scanned.add(s);
+      const t = s.textContent;
+      if (!t || t.length > 30 * 1024 * 1024 || !markers.some((m) => t.includes(m))) continue;
+      for (const json of U.parseJsonLoose(t)) {
+        stats.ssr++;
+        ingest(json, 'ssr');
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- resolution
+  /** Find the post and the item index for a context. */
+  async function resolve(ctx, opts = {}) {
+    if (queue.length) flushQueue(null);
+    const el = ctx.el;
+    const keyUrl = el ? (adapter.keyFor ? adapter.keyFor(el) : el.tagName === 'VIDEO' ? C.directVideoSrc(el) || el.poster : C.bestImgSrc(el)) : null;
+
+    // 0) Some sites (LinkedIn images) are best read straight from the page.
+    if (adapter.preferDom && adapter.preferDom(ctx)) {
+      const p = adapter.domPost(ctx);
+      if (p) return { post: p, index: 0, how: 'page' };
+    }
+    // 1) The exact file under the pointer, from data we already captured.
+    const hit = keyUrl && store.findByUrl(keyUrl);
+    if (hit) return { post: hit.post, index: hit.index, how: 'match' };
+    // 2) The post id from the page structure.
+    let post = (adapter.lookup && adapter.lookup(ctx)) || store.get(ctx.site, ctx.id);
+    let how = 'cache';
+    // 3) Ask the site directly (never while only hovering).
+    if (!post && opts.offline) return null;
+    if (!post) {
+      post = await adapter.fallback(ctx);
+      how = 'fetch';
+      if (post) store.add(post);
+    }
+    // 4) Whatever the page shows.
+    if (!post) {
+      post = adapter.domPost(ctx);
+      how = 'page';
+    }
+    if (!post) return null;
+    let index = ctx.index != null && ctx.index < post.items.length ? ctx.index : null;
+    if (index == null && keyUrl) {
+      const k = U.assetKey(keyUrl);
+      const i = post.items.findIndex((it) => it.key === k || it.urlKey === k);
+      if (i >= 0) index = i;
+    }
+    if (index == null && post.items.length === 1) index = 0;
+    // A lone video in a carousel is the one being played.
+    if (index == null && el && el.tagName === 'VIDEO') {
+      const vids = post.items.map((it, i) => (it.type === 'video' ? i : -1)).filter((i) => i >= 0);
+      if (vids.length === 1) index = vids[0];
+    }
+    if (!post.author && ctx.author) post.author = ctx.author;
+    return { post, index, how };
+  }
+
+  function describe(it) {
+    const kind = it.type === 'video' ? (it.gif ? 'GIF' : 'Video') : 'Photo';
+    const size = it.width && it.height ? `${it.width}×${it.height}` : it.height ? `${it.height}p` : '';
+    return { kind, size };
+  }
+
+  async function download(post, indices) {
+    const items = indices.map((i) => ({ ...post.items[i], index: i }));
+    const res = await chrome.runtime.sendMessage({
+      type: 'download',
+      post: { site: post.site, id: post.id, author: post.author, caption: post.caption, takenAt: post.takenAt, total: post.items.length, source: post.source },
+      items,
+      pageUrl: location.href,
+    });
+    if (!res || !res.ok) throw new Error((res && res.error) || 'Download failed');
+    return res;
+  }
+
+  // ------------------------------------------------------------------ hover
+  let current = null; // { ctx, el, rect }
+  let pending = null; // promise of resolve() for current
+  let lastPoint = { x: 0, y: 0 };
+  let raf = 0;
+
+  let lastTarget = null;
+  function onPointer(e) {
+    lastPoint = { x: e.clientX, y: e.clientY };
+    // Same element under the pointer as last time: nothing to recompute.
+    if (e.target === lastTarget && current && current.el.isConnected) return;
+    lastTarget = e.target;
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      update();
+    });
+  }
+
+  function update() {
+    if (!isOn() || settings.showButton === false) return ui.hide();
+    const { x, y } = lastPoint;
+    if (ui.containsPoint(x, y)) return;
+    const el = C.mediaAtPoint(x, y);
+    if (!el || !adapter.accepts(el)) {
+      if (current && current.el.isConnected) {
+        const r = current.el.getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return;
+      }
+      current = null;
+      pending = null;
+      return ui.hide();
+    }
+    if (current && current.el === el) {
+      ui.showAt(el.getBoundingClientRect(), current.label);
+      return;
+    }
+    const ctx = adapter.contextFor(el);
+    if (!ctx) {
+      current = null;
+      return ui.hide();
+    }
+    current = { ctx, el, label: '' };
+    pending = null;
+    ui.setState('idle');
+    ui.showAt(el.getBoundingClientRect(), '');
+    // Show the number of files early when the data is already here.
+    const p = store.findByUrl(adapter.keyFor ? adapter.keyFor(el) : el.src) || { post: store.get(ctx.site, ctx.id) };
+    if (p && p.post && p.post.items.length > 1) {
+      current.label = String(p.post.items.length);
+      ui.setLabel(current.label);
+    }
+    // Resolve in the background after a short hover, so the click is instant.
+    const mine = current;
+    setTimeout(() => {
+      if (current !== mine || pending) return;
+      resolve(mine.ctx, { offline: true })
+        .then((r) => {
+          if (current !== mine || !r) return;
+          if (!pending) pending = Promise.resolve(r);
+          if (r.post.items.length > 1 && r.index == null) {
+            mine.label = String(r.post.items.length);
+            ui.setLabel(mine.label);
+          }
+        })
+        .catch(() => {});
+    }, 180);
+  }
+
+  function keepPinned() {
+    if (current && current.el.isConnected && ui.isVisible()) ui.showAt(current.el.getBoundingClientRect(), current.label);
+  }
+
+  async function getResolved() {
+    if (!current) return null;
+    if (!pending) pending = resolve(current.ctx);
+    return pending;
+  }
+
+  async function runDownload(post, indices) {
+    ui.setState('busy');
+    try {
+      const res = await download(post, indices);
+      ui.setState('done');
+      ui.toast(res.count > 1 ? `Saving ${res.count} files` : 'Saving 1 file');
+    } catch (err) {
+      ui.setState('idle');
+      ui.toast(`Could not download: ${err.message || err}`, 'error');
+    }
+    setTimeout(() => ui.setState('idle'), 1500);
+  }
+
+  ui.onMain = async () => {
+    if (!current) return;
+    ui.setState('busy');
+    const r = await getResolved().catch(() => null);
+    if (!r) {
+      ui.setState('idle');
+      ui.toast('No downloadable file found here. Try opening the post itself.', 'error');
+      return;
+    }
+    const indices = r.index != null ? [r.index] : r.post.items.map((_, i) => i);
+    runDownload(r.post, indices);
+  };
+
+  ui.onMore = async () => {
+    if (!current) return;
+    ui.setState('busy');
+    const r = await getResolved().catch(() => null);
+    ui.setState('idle');
+    if (!r) {
+      ui.toast('No downloadable file found here.', 'error');
+      return;
+    }
+    const { post, index } = r;
+    const entries = [];
+    if (index != null && post.items.length > 1) {
+      const d = describe(post.items[index]);
+      entries.push({ label: 'This item', sub: `${d.kind} ${d.size}`.trim(), onClick: () => runDownload(post, [index]) });
+    }
+    entries.push({
+      label: post.items.length > 1 ? `All ${post.items.length} items` : 'Download',
+      sub: post.author ? `@${post.author}` : '',
+      onClick: () => runDownload(post, post.items.map((_, i) => i)),
+    });
+    if (post.items.length > 1) {
+      entries.push('divider');
+      post.items.forEach((it, i) => {
+        const d = describe(it);
+        entries.push({ label: `${i + 1}. ${d.kind}`, sub: d.size, thumb: it.thumb, onClick: () => runDownload(post, [i]) });
+      });
+    }
+    entries.push('divider');
+    entries.push({
+      label: 'Copy file link',
+      onClick: async () => {
+        const it = post.items[index != null ? index : 0];
+        try {
+          await navigator.clipboard.writeText(it.url);
+          ui.toast('Link copied');
+        } catch (_) {
+          ui.toast('Could not copy the link', 'error');
+        }
+      },
+    });
+    ui.showMenu(entries);
+  };
+
+  // ------------------------------------------------------- page-level actions
+  /** Media for the keyboard shortcut / popup: hovered item first, else the page's post. */
+  async function resolvePageTarget() {
+    if (current && current.el.isConnected) {
+      const r = await getResolved();
+      if (r) return r;
+    }
+    // Story or post viewer: biggest visible video/photo.
+    const media = [...document.querySelectorAll('video, img')]
+      .filter((el) => adapter.accepts(el))
+      .map((el) => ({ el, r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth)
+      .sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
+    for (const { el } of media.slice(0, 3)) {
+      const ctx = adapter.contextFor(el);
+      if (!ctx) continue;
+      const r = await resolve(ctx).catch(() => null);
+      if (r) return r;
+    }
+    const ctx = adapter.pageContext();
+    if (!ctx) return null;
+    return resolve(ctx).catch(() => null);
+  }
+
+  let lastContextTarget = null;
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      lastContextTarget = C.mediaAtPoint(e.clientX, e.clientY) || e.target;
+    },
+    true
+  );
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (!msg || typeof msg !== 'object') return false;
+    if (msg.type === 'list') {
+      scanEmbeddedJson();
+      const posts = store.all().slice(0, 80);
+      const page = adapter.pageContext();
+      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts });
+      return false;
+    }
+    if (msg.type === 'download-current' || msg.type === 'download-context') {
+      (async () => {
+        let r = null;
+        if (msg.type === 'download-context' && lastContextTarget) {
+          const el = lastContextTarget.tagName === 'VIDEO' || lastContextTarget.tagName === 'IMG' ? lastContextTarget : lastContextTarget.querySelector && lastContextTarget.querySelector('video, img');
+          const ctx = el && adapter.contextFor(el);
+          if (ctx) r = await resolve(ctx).catch(() => null);
+        }
+        if (!r) r = await resolvePageTarget();
+        if (!r) {
+          ui.toast('Nothing to download on this screen.', 'error');
+          return reply({ ok: false });
+        }
+        const indices = msg.all || r.index == null ? r.post.items.map((_, i) => i) : [r.index];
+        await runDownload(r.post, indices);
+        reply({ ok: true });
+      })();
+      return true;
+    }
+    if (msg.type === 'open-panel') {
+      Pluck.panel.open(adapter.name);
+      reply({ ok: true });
+      return false;
+    }
+    if (msg.type === 'batch-progress') {
+      Pluck.panel.onBatchProgress(msg);
+      return false;
+    }
+    if (msg.type === 'download-post') {
+      const post = store.get(msg.site, msg.id);
+      if (!post) {
+        reply({ ok: false, error: 'Post is no longer on this page' });
+        return false;
+      }
+      runDownload(post, msg.indices || post.items.map((_, i) => i)).then(() => reply({ ok: true }));
+      return true;
+    }
+    return false;
+  });
+
+  // ------------------------------------------------------------------- start
+  loadSettings();
+  document.addEventListener('mousemove', onPointer, { passive: true, capture: true });
+  window.addEventListener('scroll', keepPinned, { passive: true, capture: true });
+  window.addEventListener('resize', keepPinned, { passive: true });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') ui.hideMenu();
+  });
+
+  scanEmbeddedJson();
+  let scanTimer = 0;
+  new MutationObserver(() => {
+    if (scanTimer) return;
+    scanTimer = setTimeout(() => {
+      scanTimer = 0;
+      scanEmbeddedJson();
+      if (current && !current.el.isConnected) {
+        current = null;
+        ui.hide();
+      }
+    }, 400);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  Pluck.debug = { store, stats, resolve, adapter, resolvePageTarget };
+})(globalThis);
