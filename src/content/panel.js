@@ -502,7 +502,7 @@
             <summary>Protect some posts <span id="f-summary" class="muted"></span></summary>
             <label class="block">Never delete these <span class="muted">— paste links or highlight names, one per line</span>
               <textarea id="d-keep" placeholder="${site === 'x' ? 'https://x.com/you/status/1234567890123' : 'https://www.instagram.com/p/AbCdEfGhIjK/'}"></textarea></label>
-            ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="d-pinned" checked> Keep my pinned post</label></div>' : ''}
+            <div class="row"><label><input type="checkbox" id="d-pinned" checked> ${site === 'x' ? 'Keep my pinned post' : 'Keep my pinned posts'}</label></div>
             <div class="row"><label><input type="checkbox" id="d-save"> Download a copy before deleting</label></div>
             <div class="row"><label>Speed <select id="d-speed">${site === 'instagram' ? '<option value="normal" selected>Fast (recommended)</option><option value="safe">Careful</option>' : '<option value="safe" selected>Safe (recommended)</option><option value="normal">Faster</option>'}</select></label></div>
           </details>
@@ -610,7 +610,7 @@
       const keep = Pluck.bulk.remove.parseKeepList($('#d-keep').value).size;
       const protect = [];
       if (keep) protect.push(`${keep} you protected`);
-      if ($('#d-pinned') && $('#d-pinned').checked && k.includes('posts')) protect.push('your pinned post');
+      if ($('#d-pinned') && $('#d-pinned').checked && k.includes('posts')) protect.push(site === 'x' ? 'your pinned post' : 'your pinned posts');
       const verb = k.length === 1 && m === 'likes' ? 'Remove' : k.length === 1 && m === 'reposts' ? 'Undo' : 'Delete';
       const head = n ? `${verb} your ${n} ${orderWord} ${what}` : `${verb} all your ${what}`;
       return `${head}${when}.${protect.length ? ` Keeps ${protect.join(' and ')}.` : ''}`;
@@ -721,7 +721,18 @@
       window.scrollTo({ top: 0 });
       if (!found.length && !Object.keys(skipped).length) return;
       // Order everything that matched, then keep the top N the user asked for.
-      const sorter = ORDER_SORT[$('#d-order').value];
+      const order = $('#d-order').value;
+      const sorter = ORDER_SORT[order];
+      // Ordering by views or likes: anything whose count Pluck couldn't read is
+      // left out instead of guessed, so it never lands in "least viewed" by mistake.
+      const stat = /viewed/.test(order) ? 'views' : /liked/.test(order) ? 'likes' : null;
+      if (stat) {
+        const unknown = found.filter((f) => f[stat] == null).length;
+        if (unknown) {
+          skipped[`${stat === 'views' ? 'view' : 'like'} count unknown`] = unknown;
+          found = found.filter((f) => f[stat] != null);
+        }
+      }
       if (sorter) found.sort(sorter);
       const n = top();
       if (n && found.length > n) {
@@ -817,7 +828,10 @@
       $('#r-count').textContent = total ? `0 of ${total}` : '0 deleted';
       $('#r-eta').textContent = '';
       $('#r-pause').textContent = 'Pause';
+      let pausedAt = 0;
       $('#r-pause').onclick = () => {
+        if (Date.now() - pausedAt < 600) return; // already handled on press
+        pausedAt = Date.now();
         if (signal.paused) {
           signal.resume();
           $('#r-pause').textContent = 'Pause';
@@ -829,6 +843,23 @@
         }
       };
       $('#r-stop').onclick = () => signal.stop();
+      // Instagram's and X's open dialogs trap clicks outside them, so a plain
+      // click on Stop could be swallowed. Catch the press first, on the window.
+      const early = (e) => {
+        const path = e.composedPath();
+        if (path.includes($('#r-stop'))) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          signal.stop();
+          $('#r-title').textContent = 'Stopping…';
+        } else if (path.includes($('#r-pause')) && e.type === 'pointerdown') {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          $('#r-pause').onclick();
+        }
+      };
+      const offEarly = () => window.removeEventListener('pointerdown', early, true);
+      window.addEventListener('pointerdown', early, true);
       const setNow = (e) => {
         const thumb = $('#r-thumb');
         thumb.hidden = !e.thumb;
@@ -881,6 +912,7 @@
 
       // ---- result
       show('s-done');
+      offEarly();
       $('#r-bar').classList.remove('busy');
       const ok = done > 0 && !failed.length && (direct || done === total);
       $('#d-icon').textContent = ok ? '✓' : done ? '!' : '×';
