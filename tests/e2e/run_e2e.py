@@ -71,6 +71,25 @@ X_HTML = """<!doctype html><html><head><title>X</title></head><body>
 </script></body></html>"""
 
 
+LI_HTML = """<!doctype html><html><head><title>LinkedIn</title></head><body>
+<main><div role="listitem" style="width:600px">
+  <a href="/in/jane-doe/">Jane Doe</a>
+  <div class="player"><video id="vid" style="width:500px;height:300px;background:#123"></video></div>
+</div></main>
+<script>
+  // Like LinkedIn's 2026 feed: the <video> plays a blob and the MP4 addresses
+  // live only in React state attached to the player's DOM node.
+  document.querySelector('.player').__reactFiber$test = {
+    memoizedProps: { playerParams: { playlist: [{ sources: [
+      { src: 'data:application/vnd.videojs.vhs+json,{}' },
+      { src: 'https://dms.licdn.com/playlist/vid/v2/D5605AQH1a2b3c4d5e/mp4-640p-30fp-crf28/a/0/1?e=1&t=a' },
+      { src: 'https://dms.licdn.com/playlist/vid/v2/D5605AQH1a2b3c4d5e/mp4-720p-30fp-crf28/b/0/1?e=1&t=b' } ] }] } },
+    return: null,
+  };
+  document.body.dataset.loaded = '1';
+</script></body></html>"""
+
+
 def respond(url):
     """(status, content type, body) for a requested URL."""
     if url.startswith('https://www.instagram.com/graphql/query'):
@@ -81,7 +100,9 @@ def respond(url):
         return 200, 'text/html', IG_HTML.encode()
     if url.startswith('https://x.com/'):
         return 200, 'text/html', X_HTML.encode()
-    if '.mp4' in url:
+    if url.startswith('https://www.linkedin.com/'):
+        return 200, 'text/html', LI_HTML.encode()
+    if '.mp4' in url or '/mp4-' in url:
         return 200, 'video/mp4', MP4
     if any(h in url for h in ('cdninstagram.com', 'fbcdn.net', 'pbs.twimg.com')):
         # Chrome fixes a file's extension to match the served type, so serve the real one.
@@ -278,6 +299,27 @@ def main():
         states = [(d['state'], d.get('error')) for d in downloads(sw)]
         hist = sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history||[]).map(e => e.filename))")
         check('bulk download: queue saves all files and reports progress', done and len(downloads(sw)) - before == 2, f'{dbg} {states} hist={hist}')
+
+        # ------------------------------------------------------------- LinkedIn
+        page3 = ctx.new_page()
+        errors3 = []
+        page3.on('pageerror', lambda e: errors3.append(str(e)))
+        page3.goto('https://www.linkedin.com/feed/', wait_until='domcontentloaded')
+        wait(lambda: page3.evaluate("document.body.dataset.loaded === '1'"))
+        before = len(downloads(sw))
+        box = page3.locator('#vid').bounding_box()
+        page3.mouse.move(box['x'] + 100, box['y'] + 100)
+        page3.mouse.move(box['x'] + 120, box['y'] + 110)
+        btn = wait(lambda: button_box(page3))
+        check('linkedin: button appears on a blob video', btn)
+        if btn:
+            page3.mouse.move(btn['x'], btn['y'])
+            page3.mouse.click(btn['x'], btn['y'])
+            got = wait(lambda: (lambda d: d if len(d) > before and all(x['filename'] for x in d) else None)(downloads(sw)))
+            newest = sorted(got or [], key=lambda d: d['id'])[-1:]
+            check('linkedin: 720p MP4 found in page state and saved', newest and 'mp4-720p' in newest[0]['url'], str([d['url'] for d in newest]))
+            check('linkedin: file name uses author and asset id', newest and newest[0]['filename'].replace('\\', '/').endswith('Pluck/linkedin/jane-doe_D5605AQH1a2b3c4d5e_1.mp4'), str([d['filename'] for d in newest]))
+        check('linkedin: no page errors', not errors3, '; '.join(errors3))
 
         # Settings page renders history.
         opt = ctx.new_page()
