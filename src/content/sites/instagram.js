@@ -141,6 +141,10 @@
     accepts,
     parse: (json, source) => Pluck.meta.extractPosts(json, 'instagram', source),
     parseReels: (json) => Pluck.meta.extractReels(json),
+    storyId: () => {
+      const s = storyFromUrl();
+      return s ? s.storyId : null;
+    },
     _test: { storyFromUrl, postIdFromUrl, POST_RE },
   };
 })(globalThis);

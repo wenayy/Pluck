@@ -46,7 +46,16 @@
   function ingest(json, source) {
     let n = 0;
     for (const p of adapter.parse(json, source)) if (store.add(p)) n++;
-    if (adapter.parseReels) for (const r of adapter.parseReels(json)) store.addReel(adapter.name, r);
+    if (adapter.parseReels) {
+      for (const r of adapter.parseReels(json)) {
+        store.addReel(adapter.name, r);
+        // Story items often carry no user of their own: the reel names it.
+        for (const id of r.postIds) {
+          const p = store.get(adapter.name, id);
+          if (p && !p.author && r.user) p.author = r.user;
+        }
+      }
+    }
     stats.posts = store.size();
     return n;
   }
@@ -105,6 +114,13 @@
   /** Find the post and the item index for a context. */
   async function resolve(ctx, opts = {}) {
     if (queue.length) flushQueue(null);
+    // Instagram adds the story id to the address a moment after a story opens.
+    if (ctx.story && !ctx.id && !opts.offline && adapter.storyId) {
+      for (let i = 0; i < 15 && !ctx.id; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        ctx.id = adapter.storyId();
+      }
+    }
     const el = ctx.el;
     const keyUrl = el ? (adapter.keyFor ? adapter.keyFor(el) : el.tagName === 'VIDEO' ? C.directVideoSrc(el) || el.poster : C.bestImgSrc(el)) : null;
 
