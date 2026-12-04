@@ -127,11 +127,19 @@
     meta.set(keyOf(site, m.id), m);
   }
   const getMeta = (site, id) => meta.get(keyOf(site, id)) || null;
+  /** How many items (with or without media) are loaded, optionally for one author. */
+  function countLoaded(site, author) {
+    const a = (author || '').toLowerCase();
+    const ids = new Set();
+    for (const m of meta.values()) if (m.id && (!a || (m.author || '').toLowerCase() === a)) ids.add(m.id);
+    for (const p of byId.values()) if (p.site === site && (!a || (p.author || '').toLowerCase() === a)) ids.add(p.id);
+    return ids.size;
+  }
 
   function onAdd(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
   }
 
-  Pluck.store = { add, get, findByUrl, all, onAdd, addReel, getReels, setMeta, getMeta, size: () => byId.size };
+  Pluck.store = { add, get, findByUrl, all, onAdd, addReel, getReels, setMeta, getMeta, countLoaded, size: () => byId.size };
 })(globalThis);

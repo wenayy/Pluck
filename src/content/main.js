@@ -497,7 +497,8 @@
       const posts = store.all().slice(0, 80);
       const page = adapter.pageContext();
       const target = Pluck.bulk.collect.detect(adapter.name);
-      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts, target: { kind: target.kind, label: target.label }, canDelete: ['x', 'instagram'].includes(adapter.name) });
+      const loaded = store.countLoaded(adapter.name, target.kind === 'profile' ? target.user : '');
+      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts, loaded, target: { kind: target.kind, label: target.label }, canDelete: ['x', 'instagram'].includes(adapter.name) });
       return false;
     }
     if (msg.type === 'download-current' || msg.type === 'download-context') {

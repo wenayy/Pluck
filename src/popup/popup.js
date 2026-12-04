@@ -38,7 +38,7 @@ function renderSite(tabId, data) {
   $('#pageLabel').textContent = target.kind !== 'none' ? target.label : data.page ? 'Open post' : 'Feed';
 
   const posts = data.posts || [];
-  $('#statPosts').textContent = posts.length;
+  $('#statPosts').textContent = Math.max(data.loaded || 0, posts.length);
   $('#statFiles').textContent = posts.reduce((n, p) => n + p.items.length, 0);
   $('#statVideos').textContent = posts.reduce((n, p) => n + p.items.filter((i) => i.type === 'video').length, 0);
 
