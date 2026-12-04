@@ -85,12 +85,19 @@
     return false;
   }
   class SlowDown extends Error {}
+  class Stopped extends Error {}
+  let currentSignal = null; // the running job's signal, so every step can honour Stop
+  const halt = (signal) => {
+    const sg = signal || currentSignal;
+    if (sg && sg.stopped) throw new Stopped('Stopped');
+  };
 
   const X_ACTIONS = {
     /** Your own posts and replies: More -> Delete -> Delete. */
     posts: {
       eligible: (info, me) => info.author && me && info.author.toLowerCase() === me.toLowerCase() && !!info.more,
       async run(article, info) {
+        halt();
         A.realClick(info.more);
         const item = await A.waitFor(() => A.buttonByText(document.querySelector('[role="menu"]'), ['Delete']), { timeout: 4000 });
         if (!item) throw new Error('Delete option not found in the menu');
@@ -103,6 +110,7 @@
           return null;
         });
         if (!confirm) throw new Error('Confirmation did not appear');
+        halt();
         A.realClick(confirm);
         const result = await A.waitFor(
           () => (siteSaysSlowDown() ? 'slow' : !article.isConnected || !document.querySelector(`a[href$="/status/${info.id}"]`) ? 'gone' : null),
@@ -116,6 +124,7 @@
     reposts: {
       eligible: (info) => info.reposted && !!info.repost,
       async run(article, info) {
+        halt();
         A.realClick(info.repost);
         const item = await A.waitFor(() => A.buttonByText(document.querySelector('[role="menu"]'), ['Undo repost']), { timeout: 4000 });
         if (!item) throw new Error('"Undo repost" not found');
@@ -128,6 +137,7 @@
     likes: {
       eligible: (info) => info.liked && !!info.like,
       async run(article, info) {
+        halt();
         A.realClick(info.like);
         const ok = await A.waitFor(() => !article.isConnected || !xInfo(article).liked, { timeout: 6000 });
         if (!ok) throw new Error('X did not confirm');
@@ -157,7 +167,13 @@
 
   const IG_POST_RE = /\/(?:p|reel)\/([A-Za-z0-9_-]{5,})/;
 
-  async function igOpenMenuAndDelete() {
+  /** The post that is open right now (modal or post page), from the URL. */
+  const igOpenCode = () => (location.pathname.match(IG_POST_RE) || [])[1] || null;
+
+  async function igOpenMenuAndDelete(code, signal) {
+    halt(signal);
+    // Only ever delete the post we chose: if anything else is open, give up.
+    if (igOpenCode() !== code) throw new Error('A different post was open, so nothing was deleted');
     // The open post is the newest layer, so take the last matching button on the page.
     const svg = await A.waitFor(() => [...document.querySelectorAll('[role="dialog"] svg[aria-label], article svg[aria-label]')].filter((s) => /^more options$/i.test(s.getAttribute('aria-label'))).pop(), { timeout: 6000 });
     if (!svg) throw new Error('"More options" not found');
@@ -167,6 +183,7 @@
       return A.buttonByText(dialogs[dialogs.length - 1], ['Delete'], 'button');
     });
     if (!del) throw new Error('"Delete" not found (is this your post?)');
+    halt(signal);
     A.realClick(del);
     const confirm = await A.waitFor(() => {
       const dialogs = [...document.querySelectorAll('[role="dialog"]')];
@@ -175,17 +192,25 @@
       return b && b !== del ? b : null;
     });
     if (!confirm) throw new Error('Confirmation did not appear');
+    // Last check right before the point of no return.
+    halt(signal);
+    if (igOpenCode() !== code) throw new Error('A different post was open, so nothing was deleted');
     A.realClick(confirm);
   }
 
   const IG_ACTIONS = {
     posts: {
-      async run(link, code) {
+      async run(link, code, signal) {
+        halt(signal);
         A.realClick(link);
         // No fixed pauses: each step waits only until Instagram shows the next button.
-        await A.waitFor(() => location.pathname.includes(code), { timeout: 6000 });
+        const opened = await A.waitFor(() => igOpenCode() === code, { timeout: 6000 });
+        if (!opened) {
+          A.pressEscape();
+          throw new Error('Could not open this post, so nothing was deleted');
+        }
         await A.jitter(150, 350);
-        await igOpenMenuAndDelete();
+        await igOpenMenuAndDelete(code, signal);
         const result = await A.waitFor(
           () => (siteSaysSlowDown() ? 'slow' : !document.querySelector(`main a[href*="/${code}/"]`) || !location.pathname.includes(code) ? 'gone' : null),
           { timeout: 10000 }
@@ -288,6 +313,7 @@
    * events: onEvent({ type: 'item'|'skip'|'error'|'rest'|'done', ... })
    */
   async function run(opts, signal, onEvent) {
+    currentSignal = signal;
     const site = opts.site;
     // The menus are found by their English labels ("Delete", "Undo repost").
     // In another language they would not be found, so refuse early and clearly.
@@ -435,6 +461,10 @@
             emit({ type: 'skip', id: m[1], reason: 'in keep list' });
             continue;
           }
+          if (opts.keepPinned !== false && link.querySelector('svg[aria-label*="inned" i]')) {
+            emit({ type: 'skip', id: m[1], reason: 'pinned' });
+            continue;
+          }
           const post = store.get('instagram', m[1]);
           if (post && post.author && post.author.toLowerCase() !== me.toLowerCase()) {
             emit({ type: 'skip', id: m[1], reason: 'not your post' });
@@ -446,7 +476,7 @@
           }
           if (opts.only && !opts.only.has(m[1])) continue;
           const img = link.querySelector('img');
-          return { el: link, id: m[1], post, thumb: img ? img.currentSrc || img.src : '', text: (img && img.alt) || '', url: `https://www.instagram.com/p/${m[1]}/`, run: () => IG_ACTIONS.posts.run(link, m[1]) };
+          return { el: link, id: m[1], post, thumb: img ? img.currentSrc || img.src : '', text: (img && img.alt) || '', url: `https://www.instagram.com/p/${m[1]}/`, run: () => IG_ACTIONS.posts.run(link, m[1], signal) };
         }
         return null;
       }
@@ -467,6 +497,7 @@
           post,
           run: async () => {
             const before = location.pathname;
+            halt(signal);
             await IG_ACTIONS.stories.run();
             // Instagram moves to the next story (or closes the viewer) after a delete.
             const moved = await A.waitFor(() => (siteSaysSlowDown() ? 'slow' : location.pathname !== before ? 'moved' : null), { timeout: 8000 });
@@ -516,6 +547,7 @@
         await A.sleep(60);
         continue;
       }
+      if (signal.stopped) break;
       try {
         emit({ type: 'working', id: t.id, thumb: t.thumb, text: t.text });
         await saveFirst(t.post);
@@ -525,6 +557,7 @@
         emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, done, thumb: t.thumb, text: t.text });
       } catch (err) {
         A.pressEscape();
+        if (err instanceof Stopped || signal.stopped) break;
         // The site's own speed limit: wait it out, then retry the same item.
         if (err instanceof SlowDown || siteSaysSlowDown()) {
           slowDowns++;
