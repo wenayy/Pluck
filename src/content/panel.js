@@ -908,7 +908,7 @@
       let stoppedReason = '';
       const deleted = [];
       try {
-        const opts = direct ? { dryRun: false, max: total || SCAN_LIMIT } : { dryRun: false, only: new Set(byId.keys()), max: total };
+        const opts = direct ? { dryRun: false, max: total || SCAN_LIMIT } : { dryRun: false, only: new Set(byId.keys()), list: items.map((f) => ({ id: f.id, thumb: f.thumb, text: f.text, url: f.url })), max: total };
         await runPhases(opts, signal, (e) => {
           if (e.type === 'item') deleted.push(e);
           if (e.type === 'working') {
@@ -929,6 +929,8 @@
             failed.push({ ...(byId.get(e.id) || {}), id: e.id, message: e.message });
           } else if (e.type === 'rest') {
             $('#r-title').textContent = 'Short pause so the site doesn’t slow you down…';
+          } else if (e.type === 'fallback') {
+            $('#r-sub').textContent = 'Instagram refused the quick way, so Pluck is opening each post instead (slower).';
           } else if (e.type === 'background') {
             $('#r-sub').textContent = 'Working in the background. X loads new posts faster while this tab is open.';
           } else if (e.type === 'limit') {
