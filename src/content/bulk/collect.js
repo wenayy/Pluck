@@ -41,9 +41,19 @@
     return { site, kind: 'none', label: '' };
   }
 
-  /** Apply the user's filters to a list of posts; returns [{ post, indices }]. */
+  const SORTS = {
+    newest: (a, b) => (b.takenAt || 0) - (a.takenAt || 0),
+    oldest: (a, b) => (a.takenAt || Infinity) - (b.takenAt || Infinity),
+    'most-viewed': (a, b) => (b.views ?? -1) - (a.views ?? -1),
+    'least-viewed': (a, b) => (a.views ?? Infinity) - (b.views ?? Infinity),
+    'most-liked': (a, b) => (b.likes ?? -1) - (a.likes ?? -1),
+    'most-commented': (a, b) => (b.comments ?? -1) - (a.comments ?? -1),
+  };
+
+  /** Apply the user's filters (and sort) to a list of posts; returns [{ post, indices }]. */
   function select(posts, f) {
     const out = [];
+    if (f.sort && SORTS[f.sort]) posts = posts.slice().sort(SORTS[f.sort]);
     const from = f.from ? Date.parse(f.from) : null;
     const to = f.to ? Date.parse(f.to) + 86399999 : null;
     for (const post of posts) {
@@ -144,5 +154,5 @@
   }
 
   Pluck.bulk = Pluck.bulk || {};
-  Pluck.bulk.collect = { detect, collect, select, matching };
+  Pluck.bulk.collect = { detect, collect, select, matching, SORTS };
 })(globalThis);

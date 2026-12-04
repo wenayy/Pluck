@@ -76,6 +76,14 @@
     .tile img { width: 100%; height: 100%; object-fit: cover; }
     .tile.text { padding: 4px; text-align: left; align-items: start; overflow: hidden; line-height: 1.3; }
     .tile.more { font-size: 13px; font-weight: 700; }
+    .tile { position: relative; }
+    .tag { position: absolute; left: 3px; bottom: 3px; font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 4px; background: rgba(0,0,0,.7); color: #fff; }
+    .tag.right { left: auto; right: 3px; top: 3px; bottom: auto; }
+    .seg.dl input:checked + span { background: #2c2852; box-shadow: inset 0 0 0 1px #8a7dff; }
+    .big.dl { color: #b3aaff; }
+    .sortrow { justify-content: space-between; }
+    .sortrow input { width: 64px; }
+    .empty-state p { margin: 0 0 6px; }
     .confirm { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
     .confirm input { font-weight: 700; letter-spacing: .08em; }
     .actions { display: flex; gap: 8px; }
@@ -158,46 +166,67 @@
   }
 
   // ------------------------------------------------------- download tab ---
+  const SORT_LABELS = [
+    ['newest', 'Newest first'],
+    ['oldest', 'Oldest first'],
+    ['most-viewed', 'Most viewed'],
+    ['least-viewed', 'Least viewed'],
+    ['most-liked', 'Most liked'],
+    ['most-commented', 'Most commented'],
+  ];
+
   function renderDownload() {
     const box = $('#dl');
-    const target = Pluck.bulk.collect.detect(site);
+    const C = Pluck.bulk.collect;
+    const U = Pluck.util;
+    const target = C.detect(site);
     box.textContent = '';
     if (target.kind === 'none') {
       box.appendChild(
-        h(`<div><p><strong>Open a profile, a story or a highlight.</strong></p>
-          <p class="muted">Pluck then finds every photo and video on it. Examples: instagram.com/<i>name</i>, x.com/<i>name</i>/with_replies, threads.com/@<i>name</i>.</p></div>`)
+        h(`<div class="empty-state"><p><strong>Open a profile, a story or a highlight.</strong></p>
+          <p class="muted">Pluck then finds every photo and video on it, e.g. instagram.com/<i>name</i>/reels, x.com/<i>name</i>/media, threads.com/@<i>name</i>.</p></div>`)
       );
       return;
     }
     const isStory = target.kind === 'stories' || target.kind === 'highlight';
     box.appendChild(
       h(`<div>
-        <div class="target"><span class="muted">Target</span><br><strong></strong></div>
-        <div class="row">
-          <label><input type="checkbox" id="f-photos" checked> Photos</label>
-          <label><input type="checkbox" id="f-videos" checked> Videos</label>
-          ${site === 'x' ? '<label><input type="checkbox" id="f-reposts"> Include reposts</label><label><input type="checkbox" id="f-noreplies"> Skip replies</label>' : ''}
+        <div class="who"><span class="muted">From</span><strong id="dl-target"></strong></div>
+        <div class="seg dl" role="radiogroup" aria-label="What to save">
+          <label><input type="radio" name="kind" value="all" checked><span>Everything</span></label>
+          <label><input type="radio" name="kind" value="videos"><span>Videos</span></label>
+          <label><input type="radio" name="kind" value="photos"><span>Photos</span></label>
         </div>
-        ${isStory ? `<div class="row"><label><input type="checkbox" id="f-walk" checked> Step through all ${target.kind === 'highlight' ? 'highlights' : 'stories'}</label>${target.kind === 'highlight' ? '<label><input type="checkbox" id="f-allhl" checked> Every loaded highlight</label>' : ''}</div>` : ''}
-        <fieldset><legend>Optional filters</legend>
-          <div class="row"><label>From <input type="date" id="f-from"></label><label>To <input type="date" id="f-to"></label></div>
-          <div class="row"><label>Max posts <input type="number" id="f-limit" min="1" placeholder="all"></label></div>
-        </fieldset>
-        <div class="row"><span class="stat" id="dl-count">0</span><span class="muted" id="dl-sub">files found</span></div>
+        <div class="row sortrow">
+          <label>Sort by <select id="f-sort">${SORT_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+          <label>Top <input type="number" id="f-limit" min="1" placeholder="all"></label>
+        </div>
+        <p class="hint muted" id="sort-hint" hidden></p>
+        <details class="filters">
+          <summary>More filters <span id="dl-fsum" class="muted"></span></summary>
+          <div class="row"><label>From <input type="date" id="f-from"></label></div>
+          <div class="row"><label>To <input type="date" id="f-to"></label></div>
+          ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="f-reposts"> Include reposts</label></div><div class="row"><label><input type="checkbox" id="f-noreplies"> Skip replies</label></div>' : ''}
+          ${isStory ? `<div class="row"><label><input type="checkbox" id="f-walk" checked> Step through all ${target.kind === 'highlight' ? 'highlights' : 'stories'}</label></div>${target.kind === 'highlight' ? '<div class="row"><label><input type="checkbox" id="f-allhl" checked> Every loaded highlight</label></div>' : ''}` : ''}
+        </details>
+        <div class="headline"><span class="big dl" id="dl-count">0</span><span id="dl-sub">files found</span></div>
+        <div class="thumbs" id="dl-thumbs"></div>
         <div class="bar" hidden><i></i></div>
-        <div class="row">
-          <button class="btn" id="dl-find" type="button">${isStory ? 'Find stories' : 'Find media (auto-scroll)'}</button>
-          <button class="btn primary" id="dl-go" type="button" disabled>Download</button>
+        <div class="actions">
+          <button class="btn" id="dl-find" type="button">${isStory ? 'Find stories' : 'Find more (scroll)'}</button>
           <button class="btn" id="dl-stop" type="button" hidden>Stop</button>
+          <button class="btn primary" id="dl-go" type="button" disabled>Download</button>
         </div>
-        <p class="hint muted">Pluck scrolls the page for you, like a person would, and saves the best quality. Keep this tab open until it finishes.</p>
+        <p class="hint muted">Pluck scrolls the page like a person would and saves the best quality. Keep this tab open while it works.</p>
       </div>`)
     );
-    box.querySelector('.target strong').textContent = target.label;
+    $('#dl-target').textContent = target.label;
 
+    const kind = () => box.querySelector('input[name="kind"]:checked').value;
     const filters = () => ({
-      photos: $('#f-photos').checked,
-      videos: $('#f-videos').checked,
+      photos: kind() !== 'videos',
+      videos: kind() !== 'photos',
+      sort: $('#f-sort').value,
       reposts: !!($('#f-reposts') && $('#f-reposts').checked),
       noReplies: !!($('#f-noreplies') && $('#f-noreplies').checked),
       walk: !!($('#f-walk') && $('#f-walk').checked),
@@ -208,54 +237,127 @@
     });
 
     let selection = [];
-    const setCount = (p) => {
-      $('#dl-count').textContent = String(p.files);
-      $('#dl-sub').textContent = `files in ${p.posts} post${p.posts === 1 ? '' : 's'}`;
-      $('#dl-go').disabled = !p.files;
-      $('#dl-go').textContent = p.files ? `Download ${p.files}` : 'Download';
+    const metric = (post, sort) => {
+      if (/viewed/.test(sort) && post.views != null) return `▶ ${U.compactNumber(post.views)}`;
+      if (sort === 'most-liked' && post.likes != null) return `♥ ${U.compactNumber(post.likes)}`;
+      if (sort === 'most-commented' && post.comments != null) return `💬 ${U.compactNumber(post.comments)}`;
+      return '';
     };
-    // Show what is already known before scrolling.
-    selection = Pluck.bulk.collect.select(Pluck.bulk.collect.matching(target, filters()), filters());
-    setCount({ posts: selection.length, files: selection.reduce((n, s) => n + s.indices.length, 0) });
-    box.querySelectorAll('input').forEach((i) =>
-      i.addEventListener('change', () => {
-        selection = Pluck.bulk.collect.select(Pluck.bulk.collect.matching(target, filters()), filters());
-        setCount({ posts: selection.length, files: selection.reduce((n, s) => n + s.indices.length, 0) });
-      })
-    );
+
+    let drawTimer = 0;
+    const draw = () => {
+      drawTimer = 0;
+      const f = filters();
+      selection = C.select(C.matching(target, f), f);
+      const files = selection.reduce((n, x) => n + x.indices.length, 0);
+      $('#dl-count').textContent = String(files);
+      $('#dl-sub').textContent = `file${files === 1 ? '' : 's'} in ${selection.length} post${selection.length === 1 ? '' : 's'}`;
+      const go = $('#dl-go');
+      if (!state.dl || !state.dl.jobId || state.dl.finished) {
+        go.disabled = !files;
+        go.textContent = files ? `Download ${files}` : 'Download';
+      }
+      // Sorting by a number the site did not send is meaningless: say so.
+      const needs = /viewed/.test(f.sort) ? 'views' : f.sort === 'most-liked' ? 'likes' : f.sort === 'most-commented' ? 'comments' : null;
+      const missing = needs ? selection.filter((x) => x.post[needs] == null).length : 0;
+      const hint = $('#sort-hint');
+      hint.hidden = !missing;
+      if (missing) hint.textContent = site === 'instagram' && needs === 'views' ? `${missing} without a view count. Instagram shows views on the Reels tab: open it for the full ranking.` : `${missing} without a ${needs.replace(/s$/, '')} count are listed last.`;
+      const parts = [];
+      if (f.from) parts.push(`from ${f.from}`);
+      if (f.to) parts.push(`to ${f.to}`);
+      if (f.reposts) parts.push('reposts');
+      if (f.noReplies) parts.push('no replies');
+      $('#dl-fsum').textContent = parts.length ? `· ${parts.join(', ')}` : '';
+      // Preview of what will be saved, in order.
+      const grid = $('#dl-thumbs');
+      grid.textContent = '';
+      for (const { post, indices } of selection.slice(0, 30)) {
+        const it = post.items[indices[0]];
+        const tile = document.createElement('a');
+        tile.className = 'tile';
+        tile.title = post.caption || post.id;
+        const src = it.thumb || (it.type === 'image' ? it.url : '');
+        if (src) {
+          const img = document.createElement('img');
+          img.src = src;
+          img.alt = '';
+          img.loading = 'lazy';
+          img.referrerPolicy = 'no-referrer';
+          tile.appendChild(img);
+        }
+        const m = metric(post, f.sort);
+        if (m) tile.appendChild(h(`<span class="tag"></span>`)).textContent = m;
+        if (it.type === 'video' && !m) tile.appendChild(h('<span class="tag">▶</span>'));
+        if (indices.length > 1) tile.appendChild(h(`<span class="tag right">${indices.length}</span>`));
+        grid.appendChild(tile);
+      }
+      if (selection.length > 30) grid.appendChild(h(`<span class="tile more">+${selection.length - 30}</span>`));
+    };
+    const redraw = () => drawTimer || (drawTimer = setTimeout(draw, 120));
+    draw();
+    box.querySelectorAll('input, select').forEach((i) => i.addEventListener('input', redraw));
+    box.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach((i) => i.addEventListener('change', redraw));
 
     $('#dl-find').addEventListener('click', async () => {
       const signal = A.createSignal();
       state.dl = { signal };
       $('#dl-find').disabled = true;
+      $('#dl-find').textContent = 'Scrolling…';
       $('#dl-stop').hidden = false;
       $('#dl-stop').onclick = () => signal.stop();
       try {
-        selection = await Pluck.bulk.collect.collect(target, filters(), signal, setCount);
+        await C.collect(target, filters(), signal, redraw);
       } finally {
         $('#dl-find').disabled = false;
+        $('#dl-find').textContent = isStory ? 'Find stories' : 'Find more (scroll)';
         $('#dl-stop').hidden = true;
+        draw();
       }
     });
 
     $('#dl-go').addEventListener('click', async () => {
       const f = filters();
-      selection = Pluck.bulk.collect.select(Pluck.bulk.collect.matching(target, f), f);
-      const entries = selection.map(({ post, indices }) => ({
-        post: { site: post.site, id: post.id, author: post.author, caption: post.caption, takenAt: post.takenAt, total: post.items.length, source: post.source },
-        items: indices.map((i) => ({ ...post.items[i], index: i })),
-      }));
-      if (!entries.length) return;
-      $('#dl-go').disabled = true;
-      const res = await chrome.runtime.sendMessage({ type: 'download-batch', entries });
-      if (!res || !res.ok) {
-        $('#dl-sub').textContent = 'Could not start the download';
+      selection = C.select(C.matching(target, f), f);
+      if (!selection.length) return;
+      const go = $('#dl-go');
+      go.disabled = true;
+      // Grid reels carry no video address: fetch those first, 2 at a time.
+      const todo = selection.filter((x) => x.indices.some((i) => x.post.items[i].pending));
+      let fetched = 0;
+      const work = todo.slice();
+      const worker = async () => {
+        while (work.length) {
+          const x = work.shift();
+          const full = await Pluck.completePost(x.post);
+          if (full !== x.post) x.post = full;
+          fetched++;
+          go.textContent = `Getting video links ${fetched}/${todo.length}…`;
+          await A.jitter(150, 350);
+        }
+      };
+      if (todo.length) await Promise.all([worker(), worker()]);
+      let skipped = 0;
+      const entries = [];
+      for (const { post, indices } of selection) {
+        const items = indices.map((i) => ({ ...post.items[i], index: i })).filter((it) => (it.pending ? (skipped++, false) : true));
+        if (items.length) entries.push({ post: { site: post.site, id: post.id, author: post.author, caption: post.caption, takenAt: post.takenAt, total: post.items.length, source: post.source }, items });
+      }
+      if (!entries.length) {
+        go.textContent = 'Could not get the videos';
+        go.disabled = false;
         return;
       }
-      state.dl = { jobId: res.jobId, total: res.total };
+      const res = await chrome.runtime.sendMessage({ type: 'download-batch', entries });
+      if (!res || !res.ok) {
+        go.textContent = 'Could not start';
+        go.disabled = false;
+        return;
+      }
+      state.dl = { jobId: res.jobId, total: res.total, skipped };
       $('.bar').hidden = false;
-      $('#dl-sub').textContent = `of ${res.total} saved`;
-      $('#dl-count').textContent = '0';
+      $('.bar > i').style.width = '0%';
+      go.textContent = `Saving 0 of ${res.total}…`;
     });
   }
 
@@ -263,11 +365,17 @@
     if (!shadow || !state.dl || state.dl.jobId !== msg.jobId) return;
     const pct = msg.total ? Math.round(((msg.done + msg.failed) / msg.total) * 100) : 0;
     $('.bar > i').style.width = `${pct}%`;
-    $('#dl-count').textContent = String(msg.done);
-    $('#dl-sub').textContent = `of ${msg.total} saved${msg.failed ? ` · ${msg.failed} failed` : ''}`;
+    const go = $('#dl-go');
+    const extra = (msg.failed ? ` · ${msg.failed} failed` : '') + (state.dl.skipped ? ` · ${state.dl.skipped} unavailable` : '');
     if (msg.done + msg.failed >= msg.total) {
-      $('#dl-go').disabled = false;
-      $('#dl-go').textContent = 'Download again';
+      state.dl.finished = true;
+      go.disabled = false;
+      go.textContent = `✓ Saved ${msg.done}${extra}`;
+      setTimeout(() => {
+        if (state.dl && state.dl.finished) go.textContent = 'Download again';
+      }, 4000);
+    } else {
+      go.textContent = `Saving ${msg.done} of ${msg.total}…${extra}`;
     }
   }
 
