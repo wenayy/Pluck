@@ -282,7 +282,7 @@
       return ui.hide();
     }
     if (current && current.el === el) {
-      ui.showAt(el.getBoundingClientRect(), current.label);
+      ui.showAt(el.getBoundingClientRect(), current.label, el.tagName === 'VIDEO' ? el : null);
       return;
     }
     const ctx = adapter.contextFor(el);
@@ -293,7 +293,7 @@
     current = { ctx, el, label: '' };
     pending = null;
     ui.setState('idle');
-    ui.showAt(el.getBoundingClientRect(), '');
+    ui.showAt(el.getBoundingClientRect(), '', el.tagName === 'VIDEO' ? el : null);
     // Show the number of files early when the data is already here.
     const p = store.findByUrl(adapter.keyFor ? adapter.keyFor(el) : el.src) || { post: store.get(ctx.site, ctx.id) };
     if (p && p.post && p.post.items.length > 1) {
@@ -318,7 +318,7 @@
   }
 
   function keepPinned() {
-    if (current && current.el.isConnected && ui.isVisible()) ui.showAt(current.el.getBoundingClientRect(), current.label);
+    if (current && current.el.isConnected && ui.isVisible()) ui.showAt(current.el.getBoundingClientRect(), current.label, current.el.tagName === 'VIDEO' ? current.el : null);
   }
 
   async function getResolved() {
@@ -367,6 +367,39 @@
       setTimeout(() => ui.setState('idle'), 1500);
     }
   }
+
+  // ---------------------------------------------------------- speed ---
+  // −/+ on videos. The chosen speed also applies to the next videos you play
+  // on this tab (reels, X videos), until you set it back to 1×.
+  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  let tabRate = 1;
+  ui.onSpeed = (dir) => {
+    const v = current && current.el.tagName === 'VIDEO' ? current.el : null;
+    if (!v) return null;
+    let i = SPEEDS.indexOf(SPEEDS.reduce((a, b) => (Math.abs(b - v.playbackRate) < Math.abs(a - v.playbackRate) ? b : a)));
+    i = dir === 0 ? SPEEDS.indexOf(1) : Math.max(0, Math.min(SPEEDS.length - 1, i + dir));
+    tabRate = SPEEDS[i];
+    v.playbackRate = tabRate;
+    return tabRate;
+  };
+  document.addEventListener(
+    'play',
+    (e) => {
+      const v = e.target;
+      if (tabRate !== 1 && v && v.tagName === 'VIDEO' && v.playbackRate !== tabRate) v.playbackRate = tabRate;
+    },
+    true
+  );
+  // Sites reset the speed when they swap the source; put it back.
+  document.addEventListener(
+    'ratechange',
+    (e) => {
+      const v = e.target;
+      if (tabRate !== 1 && v && v.tagName === 'VIDEO' && v.playbackRate === 1 && !v.paused) v.playbackRate = tabRate;
+      if (current && current.el === v) ui.setRate(v.playbackRate);
+    },
+    true
+  );
 
   ui.onMain = async () => {
     if (!current) return;

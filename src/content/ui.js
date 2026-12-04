@@ -9,20 +9,20 @@
   const Pluck = (root.Pluck = root.Pluck || {});
 
   const ICON_DOWN =
-    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1z"/></svg>';
+    '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1z"/></svg>';
   const ICON_MORE =
-    '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7.4 9.6a1 1 0 0 1 1.4 0L12 12.8l3.2-3.2a1 1 0 1 1 1.4 1.4l-3.9 3.9a1 1 0 0 1-1.4 0L7.4 11a1 1 0 0 1 0-1.4z"/></svg>';
+    '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M7.4 9.6a1 1 0 0 1 1.4 0L12 12.8l3.2-3.2a1 1 0 1 1 1.4 1.4l-3.9 3.9a1 1 0 0 1-1.4 0L7.4 11a1 1 0 0 1 0-1.4z"/></svg>';
   const ICON_SPIN =
-    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" class="spin"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="30 60" stroke-linecap="round"/></svg>';
+    '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" class="spin"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="30 60" stroke-linecap="round"/></svg>';
   const ICON_OK =
-    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M9.5 16.2 5.8 12.5a1 1 0 1 0-1.4 1.4l4.4 4.4a1 1 0 0 0 1.4 0l9.4-9.4a1 1 0 1 0-1.4-1.4z"/></svg>';
+    '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.5 16.2 5.8 12.5a1 1 0 1 0-1.4 1.4l4.4 4.4a1 1 0 0 0 1.4 0l9.4-9.4a1 1 0 1 0-1.4-1.4z"/></svg>';
 
   const CSS = `
     :host { all: initial; }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .group {
       position: fixed; z-index: 2147483646; display: none; align-items: stretch;
-      height: 34px; border-radius: 17px; overflow: hidden;
+      height: 28px; border-radius: 14px; overflow: hidden;
       background: rgba(18, 18, 20, 0.82); color: #fff;
       box-shadow: 0 2px 10px rgba(0,0,0,.35); backdrop-filter: blur(6px);
       border: 1px solid rgba(255,255,255,.14);
@@ -30,12 +30,16 @@
     .group.show { display: flex; }
     button {
       all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center;
-      color: #fff; padding: 0 10px; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1;
+      color: #fff; padding: 0 8px; gap: 5px; font-size: 12px; font-weight: 600; line-height: 1;
     }
     button:hover { background: rgba(255,255,255,.14); }
     button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: -2px; }
-    .main { padding-left: 11px; }
-    .more { border-left: 1px solid rgba(255,255,255,.18); padding: 0 8px; }
+    .main { padding-left: 9px; }
+    .speed { display: none; align-items: center; border-right: 1px solid rgba(255,255,255,.18); }
+    .speed.show { display: flex; }
+    .speed button { padding: 0 7px; font-size: 14px; }
+    .speed .rate { min-width: 34px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; padding: 0 2px; }
+    .more { border-left: 1px solid rgba(255,255,255,.18); padding: 0 6px; }
     .count { font-variant-numeric: tabular-nums; opacity: .9; }
     .spin { animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -71,6 +75,11 @@
     shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `<style>${CSS}</style>
       <div class="group" part="group">
+        <div class="speed" role="group" aria-label="Playback speed">
+          <button class="slower" type="button" title="Slower" aria-label="Slower">−</button>
+          <button class="rate" type="button" title="Back to normal speed" aria-label="Playback speed, click to reset">1×</button>
+          <button class="faster" type="button" title="Faster" aria-label="Faster">+</button>
+        </div>
         <button class="main" type="button" title="Download (Pluck)" aria-label="Download">${ICON_DOWN}<span class="count"></span></button>
         <button class="more" type="button" title="More options" aria-label="More download options" aria-haspopup="menu">${ICON_MORE}</button>
       </div>
@@ -88,6 +97,13 @@
       group.addEventListener(ev, (e) => e.stopPropagation());
       menu.addEventListener(ev, (e) => e.stopPropagation());
     }
+    const speedStep = (dir) => (e) => {
+      e.preventDefault();
+      if (api.onSpeed) setRate(api.onSpeed(dir));
+    };
+    shadow.querySelector('.slower').addEventListener('click', speedStep(-1));
+    shadow.querySelector('.faster').addEventListener('click', speedStep(1));
+    shadow.querySelector('.rate').addEventListener('click', speedStep(0));
     mainBtn.addEventListener('click', (e) => {
       e.preventDefault();
       if (api.onMain) api.onMain();
@@ -107,10 +123,19 @@
   }
 
   /** Place the button group at the top-right corner of a rectangle. */
-  function showAt(rect, label) {
+  function setRate(rate) {
+    if (rate == null) return;
+    shadow.querySelector('.rate').textContent = `${Number(rate.toFixed(2))}×`;
+  }
+
+  /** video: the <video> under the pointer (shows the speed control), or null. */
+  function showAt(rect, label, video) {
     ensure();
-    const w = 92;
-    const top = Math.max(8, Math.min(window.innerHeight - 42, rect.top + 10));
+    const speed = shadow.querySelector('.speed');
+    speed.classList.toggle('show', !!video);
+    if (video) setRate(video.playbackRate);
+    const w = group.offsetWidth || (video ? 160 : 72);
+    const top = Math.max(8, Math.min(window.innerHeight - 36, rect.top + 10));
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, rect.right - w - 10));
     group.style.top = `${top}px`;
     group.style.left = `${left}px`;
@@ -215,6 +240,6 @@
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), kind === 'error' ? 5000 : 2600);
   }
 
-  const api = { showAt, hide, setState, setLabel, showMenu, hideMenu, toast, isVisible, containsPoint, onMain: null, onMore: null };
+  const api = { setRate, onSpeed: null, showAt, hide, setState, setLabel, showMenu, hideMenu, toast, isVisible, containsPoint, onMain: null, onMore: null };
   Pluck.ui = api;
 })(globalThis);
