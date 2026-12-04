@@ -11,6 +11,7 @@ It checks the whole chain:
 Run: python3 tests/e2e/run_e2e.py   (needs Chrome / Chrome for Testing)
 """
 import json
+import re
 import os
 import shutil
 import sys
@@ -255,6 +256,9 @@ IG_ME_HTML = """<!doctype html><html lang="en"><head><title>Instagram</title></h
 
 def respond(url):
     """(status, content type, body) for a requested URL."""
+    if 'instagram.com/api/v1/web/create/' in url or (re.search(r'instagram\.com/api/v1/media/\d+/info/', url) and ig_pk_known(url)):
+        return ig_api(url)
+    """(status, content type, body) for a requested URL."""
     if url.startswith('https://www.instagram.com/p/') and '/embed/' in url:
         return 200, 'text/html', embed_page(url.split('/p/')[1].split('/')[0])
     if url.startswith('https://www.instagram.com/igme') or (url.startswith('https://www.instagram.com/p/') and '/embed/' not in url and 'IGME' in REFERER.get('page', '')):
@@ -287,6 +291,42 @@ def respond(url):
 
 
 REFERER = {}
+
+# Stand-in for Instagram's own API (info + delete) for the igme profile.
+IG_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+def ig_pk(code):
+    n = 0
+    for ch in code[:11]:
+        n = n * 64 + IG_ALPHA.index(ch)
+    return str(n)
+IG_API = {}
+def ig_reset(noapi=False, slow=0.0):
+    IG_API.clear()
+    IG_API.update(noapi=noapi, slow=slow, posts={c: {'pinned': c.startswith('Pinned')} for c in ['PinnedOne01', 'PostAAAA01', 'PostBBBB01', 'PostCCCC01']})
+ig_reset()
+def ig_pk_known(url):
+    m = re.search(r'/api/v1/media/(\d+)/info/', url)
+    return bool(m) and (m.group(1) in {ig_pk(c) for c in ['PinnedOne01', 'PostAAAA01', 'PostBBBB01', 'PostCCCC01']})
+
+def ig_api(url):
+    if IG_API['noapi']:
+        return 200, 'text/html', b'<!doctype html><html></html>'
+    by_pk = {ig_pk(c): c for c in IG_API['posts']}
+    m = re.search(r'/api/v1/media/(\d+)/info/', url)
+    if m:
+        c = by_pk.get(m.group(1))
+        if not c:
+            return 404, 'application/json', b'{"items":[],"status":"fail"}'
+        item = {'code': c, 'user': {'username': 'igme'}, 'timeline_pinned_user_ids': [1] if IG_API['posts'][c]['pinned'] else []}
+        return 200, 'application/json', json.dumps({'items': [item], 'status': 'ok'}).encode()
+    m = re.search(r'/api/v1/web/create/(\d+)/delete/', url)
+    if m:
+        time.sleep(IG_API['slow'])
+        c = by_pk.get(m.group(1))
+        if c:
+            del IG_API['posts'][c]
+        return 200, 'application/json', b'{"did_delete":true,"status":"ok"}'
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -662,22 +702,8 @@ def main():
         joined = ' '.join(map(str, picked))
         check('instagram delete: least viewed top 2 = the two lowest view counts, pinned left out', n == '2' and 'PostBBBB01' in joined and 'PostAAAA01' in joined and 'PinnedOne01' not in joined, f'{n} {picked}')
 
-        # Delete everything without preview, then press Stop while a post is open.
-        page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
-        time.sleep(0.5)
-        sw.evaluate(open_del)
-        wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#q-go')"))
-        page7.evaluate(f"() => {{ const s = {P}; s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}")
-        wait(lambda: page7.evaluate("() => location.pathname.startsWith('/p/') && !!document.querySelector('[role=dialog]')"), timeout=20)
-        box = page7.evaluate(f"() => {{ const r = {P}.querySelector('#r-stop').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }}")
-        page7.mouse.click(box[0], box[1])
-        title = wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=20)
-        time.sleep(3)
-        left = page7.evaluate("() => window.__grid.map(p => p.c)")
-        check('instagram delete: Stop works while a post dialog is open; nothing more is deleted', len(left) >= 3 and 'PinnedOne01' in left, f'{title} {left}')
-        check('instagram delete: pinned post is never deleted', 'PinnedOne01' in left, str(left))
-
-        # "Delete now, no preview" must respect Order and Top exactly.
+        # Direct engine: "Delete now, no preview" respects Order and Top exactly.
+        ig_reset()
         page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
         time.sleep(0.5)
         sw.evaluate(open_del)
@@ -686,9 +712,44 @@ def main():
             const o = s.querySelector('#d-order'); o.value = 'least-viewed'; o.dispatchEvent(new Event('change'));
             const t = s.querySelector('#d-top'); t.value = '2'; t.dispatchEvent(new Event('input'));
             s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}""")
+        t0 = time.time()
         title = wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=90)
-        left = sorted(page7.evaluate("() => window.__grid.map(p => p.c)"))
-        check('instagram delete without preview: deletes exactly the 2 least viewed', title == '2 deleted' and left == ['PinnedOne01', 'PostCCCC01'], f'{title} {left}')
+        left = sorted(IG_API['posts'])
+        check('instagram direct engine: deletes exactly the 2 least viewed, without opening posts', title == '2 deleted' and left == ['PinnedOne01', 'PostCCCC01'] and not page7.evaluate("() => location.pathname.startsWith('/p/')"), f'{title} {left}')
+        print(f'   (direct engine: 2 posts in {time.time() - t0:.1f}s including the scan)')
+
+        # Direct engine: Stop mid-run; pinned never deleted.
+        ig_reset(slow=1.5)
+        page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate(open_del)
+        wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#q-go')"))
+        page7.evaluate(f"() => {{ const s = {P}; s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}")
+        wait(lambda: len(IG_API['posts']) <= 3, timeout=40)
+        box = page7.evaluate(f"() => {{ const r = {P}.querySelector('#r-stop').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }}")
+        page7.mouse.click(box[0], box[1])
+        title = wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=20)
+        time.sleep(3)
+        left = sorted(IG_API['posts'])
+        check('instagram direct engine: Stop halts the run; nothing more is deleted', len(left) >= 2, f'{title} {left}')
+        check('instagram direct engine: pinned post is never deleted', 'PinnedOne01' in left, str(left))
+
+        # If Instagram refuses the direct calls, fall back to clicking, and Stop
+        # still works while a post dialog is open.
+        ig_reset(noapi=True)
+        page7.goto('https://www.instagram.com/igme/', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate(open_del)
+        wait(lambda: page7.evaluate(f"() => !!{P}.querySelector('#q-go')"))
+        page7.evaluate(f"() => {{ const s = {P}; s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}")
+        wait(lambda: page7.evaluate("() => location.pathname.startsWith('/p/') && !!document.querySelector('[role=dialog]')"), timeout=30)
+        box = page7.evaluate(f"() => {{ const r = {P}.querySelector('#r-stop').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }}")
+        page7.mouse.click(box[0], box[1])
+        title = wait(lambda: page7.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=20)
+        time.sleep(3)
+        left = page7.evaluate("() => window.__grid.map(p => p.c)")
+        check('instagram fallback: clicks through when the API refuses; Stop works with a post open', len(left) >= 3 and 'PinnedOne01' in left, f'{title} {left}')
+        ig_reset()
 
         # ---------------------------------------------------- download tracking
         hist_len = lambda: sw.evaluate("() => chrome.storage.local.get('history').then(h => (h.history || []).length)")
