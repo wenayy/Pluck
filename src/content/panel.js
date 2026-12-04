@@ -857,6 +857,18 @@
             failed.push({ ...(byId.get(e.id) || {}), id: e.id, message: e.message });
           } else if (e.type === 'rest') {
             $('#r-title').textContent = 'Short pause so the site doesn’t slow you down…';
+          } else if (e.type === 'background') {
+            $('#r-sub').textContent = 'Working in the background. X loads new posts faster while this tab is open.';
+          } else if (e.type === 'limit') {
+            const until = Date.now() + e.ms;
+            const tick = () => {
+              const left = Math.max(0, Math.round((until - Date.now()) / 1000));
+              if (left > 0 && !signal.stopped) {
+                $('#r-title').textContent = `X asked to slow down. Continuing in ${left}s…`;
+                setTimeout(tick, 1000);
+              }
+            };
+            tick();
           } else if (e.type === 'stopped') {
             stoppedReason = e.reason;
           }

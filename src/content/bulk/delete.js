@@ -67,6 +67,16 @@
     };
   }
 
+  /** X shows "Something went wrong. Try deleting your post again in a minute." when you delete too fast. */
+  const RATE_TEXT = /try (deleting|again).{0,40}(in a minute|later)|something went wrong|rate limit|too many requests/i;
+  function siteSaysSlowDown() {
+    for (const el of document.querySelectorAll('[role="alert"], [aria-live], [data-testid="toast"]')) {
+      if (RATE_TEXT.test(A.textOf(el))) return true;
+    }
+    return false;
+  }
+  class SlowDown extends Error {}
+
   const X_ACTIONS = {
     /** Your own posts and replies: More -> Delete -> Delete. */
     posts: {
@@ -85,8 +95,12 @@
         });
         if (!confirm) throw new Error('Confirmation did not appear');
         A.realClick(confirm);
-        const gone = await A.waitFor(() => !article.isConnected || !document.querySelector(`a[href$="/status/${info.id}"]`), { timeout: 8000 });
-        if (!gone) throw new Error('X did not confirm the delete');
+        const result = await A.waitFor(
+          () => (siteSaysSlowDown() ? 'slow' : !article.isConnected || !document.querySelector(`a[href$="/status/${info.id}"]`) ? 'gone' : null),
+          { timeout: 8000 }
+        );
+        if (result === 'slow') throw new SlowDown('X asked to slow down');
+        if (!result) throw new Error('X did not confirm the delete');
       },
     },
     /** Your reposts: Repost -> Undo repost. */
@@ -343,6 +357,14 @@
     let errorsInRow = 0;
     let found = 0;
     let scrolls = 0;
+    let slowDowns = 0;
+    let hiddenNoted = false;
+    // 65 s by default; tests can shorten it.
+    const limitBase = await chrome.storage.local
+      .get('pluckTestLimitMs')
+      .then((r) => Number(r.pluckTestLimitMs) || 65000)
+      .catch(() => 65000);
+    let gapScale = 1;
     const log = [];
 
     const emit = (e) => {
@@ -535,6 +557,14 @@
         // stayed at the bottom with no new rows for a few tries.
         if (opts.only && found >= opts.only.size) break;
         const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8;
+        // A background tab may load new rows slowly: never take that as "the end".
+        if (document.hidden && atBottom) {
+          if (!hiddenNoted) emit({ type: 'background' });
+          hiddenNoted = true;
+          await A.sleep(4000);
+          continue;
+        }
+        hiddenNoted = false;
         idle = atBottom ? idle + 1 : 0;
         if (idle > 4 || ++scrolls > (opts.maxScrolls || 400)) break;
         window.scrollBy({ top: window.innerHeight * 0.85, behavior: 'instant' });
@@ -559,6 +589,17 @@
         emit({ type: 'item', id: t.id, kind: t.kind || opts.mode, done, thumb: t.thumb, text: t.text });
       } catch (err) {
         A.pressEscape();
+        // The site's own speed limit: wait it out, then retry the same item.
+        if (err instanceof SlowDown || siteSaysSlowDown()) {
+          slowDowns++;
+          const wait = Math.min(600000, limitBase * 2 ** Math.min(slowDowns - 1, 3)); // 65 s, 2, 4, then ~9 min
+          gapScale = Math.min(4, gapScale * 1.5); // and go slower from now on
+          tried.delete(t.id);
+          found--;
+          emit({ type: 'limit', ms: wait });
+          for (let w = 0; w < wait && !signal.stopped; w += 1000) await A.sleep(1000);
+          continue;
+        }
         errorsInRow++;
         emit({ type: 'error', id: t.id, message: err.message || String(err), thumb: t.thumb, text: t.text, url: t.url });
         // Several failures in a row mean the site changed or is slowing us down: stop safely.
@@ -570,12 +611,13 @@
         continue;
       }
       errorsInRow = 0;
+      slowDowns = Math.max(0, slowDowns - 0.25); // recover slowly after successes
       if (since >= speed.restEvery) {
         since = 0;
         emit({ type: 'rest', ms: speed.rest });
         for (let w = 0; w < speed.rest && !signal.stopped; w += 500) await A.sleep(500);
       } else {
-        await A.jitter(speed.gap[0], speed.gap[1]);
+        await A.jitter(speed.gap[0] * gapScale, speed.gap[1] * gapScale);
       }
     }
 
