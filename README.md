@@ -1,4 +1,29 @@
-# Pluck – One-Click Media Saver
+# Pluck – Twitter (X) & Instagram Video Downloader
+
+**Free Chrome extension to download Twitter/X videos and GIFs, Instagram reels, stories, highlights and posts, Threads and LinkedIn videos in HD, in one click.** No login to a third-party site, no watermark, no upload: everything runs in your browser.
+
+[☕ Buy me a coffee](https://buymeacoffee.com/wenayy)
+
+## What it does
+
+- **Twitter / X video downloader:** save videos and GIFs (as MP4) at the highest bitrate, and photos at original size. No X Premium needed.
+- **Instagram downloader:** reels, posts, carousels, stories and highlights in full quality.
+- **Threads and LinkedIn video downloader.**
+- **Video speed control:** − / + buttons to play any video at 0.25×–3×.
+- **Bulk download:** a whole profile, all stories or highlights, sorted by most viewed or most liked.
+- **Bulk delete (your own account):** clean up old X posts, replies, reposts and likes, and Instagram posts and stories.
+
+## FAQ
+
+**How do I download a video from Twitter/X?** Install Pluck, hover the video and click the download button. The MP4 saves in the best quality X serves.
+
+**How do I download Instagram reels or stories?** Hover the reel or story and click Download. Carousels let you save one item or all of them.
+
+**Is it free and safe?** Yes. Pluck is open source (MIT), has no servers and collects no data.
+
+**Can I delete all my tweets at once?** Yes. Open your profile, click the Pluck icon, then "Clean up my account". You choose what to delete and can preview it first.
+
+---
 
 > **pluck** (verb): to pull something off quickly, like picking a fruit.
 > Hover a photo or video, click once, and it is saved.

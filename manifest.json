@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Pluck – One-Click Media Saver",
+  "name": "Pluck – Twitter, Instagram Video & Photo Downloader",
   "short_name": "Pluck",
-  "version": "1.4.4",
-  "description": "Save photos, videos, reels and stories in one click, in the best quality the site serves.",
+  "version": "1.4.5",
+  "description": "Download X/Twitter videos & GIFs, Instagram reels, stories & posts, Threads and LinkedIn in HD with one click. Speed control, bulk save, bulk delete.",
   "minimum_chrome_version": "111",
   "icons": {
     "16": "icons/icon16.png",
