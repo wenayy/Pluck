@@ -148,7 +148,20 @@ X_DEL_HTML = """<!doctype html><html lang="en"><head><title>X</title></head><bod
       d.setAttribute('role', 'dialog');
       d.innerHTML = '<button>Cancel</button><button>Delete</button>';
       document.body.appendChild(d);
-      d.lastChild.onclick = () => { d.remove(); list.splice(list.indexOf(t), 1); a.remove(); };
+      d.lastChild.onclick = () => {
+        d.remove();
+        // ?limit: the first delete is refused the way X does it.
+        if (location.search.includes('limit') && !window.__limited) {
+          window.__limited = true;
+          const toast = document.createElement('div');
+          toast.setAttribute('role', 'alert');
+          toast.textContent = 'Something went wrong. Try deleting your post again in a minute.';
+          document.body.appendChild(toast);
+          setTimeout(() => toast.remove(), 1500);
+          return;
+        }
+        list.splice(list.indexOf(t), 1); a.remove();
+      };
     }]]);
     rp.onclick = () => t.reposted && menu([['Undo repost', () => { t.reposted = false; rp.setAttribute('aria-label', '5 reposts. Repost'); }]]);
     lk.onclick = () => { t.liked = !t.liked; lk.setAttribute('aria-label', `3 Likes. ${t.liked ? 'Liked' : 'Like'}`); };
@@ -609,6 +622,23 @@ def main():
         title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=60)
         left = page4.evaluate("() => window.__state.timeline.map(x => x.text)")
         check('delete without preview: locked until DELETE, then removes only my posts', locked and title == '3 deleted' and left == ['not mine', 'my reply', 'friend post I reposted'], f'{locked} {title} {left}')
+
+        # X rate limit: wait, then retry the same post.
+        sw.evaluate("() => chrome.storage.local.set({ pluckTestLimitMs: 2500 })")
+        page4.goto('https://x.com/tester/with_replies?limit=1', wait_until='domcontentloaded')
+        time.sleep(0.5)
+        sw.evaluate("""async () => { const [t] = await chrome.tabs.query({ url: 'https://x.com/tester*' }); await chrome.tabs.sendMessage(t.id, { type: 'open-panel', mode: 'delete' }); }""")
+        wait(lambda: page4.evaluate(f"() => !!{P}.querySelector('#q-go')"))
+        page4.evaluate(f"""() => {{ const s = {P}; window.__titles = [];
+            new MutationObserver(() => window.__titles.push(s.querySelector('#r-title').textContent)).observe(s.querySelector('#r-title'), {{ childList: true, characterData: true, subtree: true }});
+            s.querySelector('.quick').open = true; s.querySelector('#q-fill').click(); s.querySelector('#q-go').click(); }}""")
+        title = wait(lambda: page4.evaluate(f"() => !{P}.querySelector('#s-done').hidden && {P}.querySelector('#d-title').textContent"), timeout=60)
+        left = page4.evaluate("() => window.__state.timeline.filter(x => x.u === 'tester' && !x.reply).length")
+        titles = page4.evaluate("() => window.__titles")
+        saw = any('X asked to slow down' in t for t in titles)
+        if not saw: print('TITLES', titles, page4.evaluate("() => window.__limited"))
+        check('rate limit: waits when X says slow down, then finishes all', saw and title == '3 deleted' and left == 0, f'{saw} {title} {left}')
+        sw.evaluate("() => chrome.storage.local.remove('pluckTestLimitMs')")
 
         # ------------------------------------------- Instagram highlights delete
         page6 = ctx.new_page()
