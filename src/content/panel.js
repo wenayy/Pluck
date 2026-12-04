@@ -620,9 +620,14 @@
     const kinds = () => [...box.querySelectorAll('input[name="kind"]:checked')].map((i) => i.value);
     const mode = () => kinds()[0] || 'posts';
     /** Which page each part runs on: X timeline items together, likes separately. */
+    const viewOrder = () => site === 'instagram' && /viewed/.test($('#d-order').value);
     const phases = () => {
       const k = kinds();
-      if (site !== 'x') return k.length ? [{ mode: k[0] }] : [];
+      if (site !== 'x') {
+        if (!k.length) return [];
+        // Instagram shows view counts only on the Reels tab, so go there by ourselves.
+        return k[0] === 'posts' && viewOrder() ? [{ mode: 'posts', path: `/${me}/reels/` }] : [{ mode: k[0] }];
+      }
       const out = [];
       const tl = k.filter((x) => x !== 'likes');
       if (tl.length) out.push({ mode: 'timeline', kinds: tl, path: `/${me}/with_replies` });
@@ -652,6 +657,7 @@
       mode: mode(),
       kinds: kinds(),
       speed: $('#d-speed').value,
+      viewOrder: viewOrder(),
       max: SCAN_LIMIT,
       ...dateRange(),
       keep: $('#d-keep').value,
@@ -670,9 +676,11 @@
         if (!me) where.textContent = 'Sign in to X first.';
         else if (ok) where.appendChild(h('<span class="ok">✓ Pluck opens the right pages by itself</span>'));
       }
-      const req = multi ? null : R.requiredPage(site, mode(), me || 'you');
-      if (!multi) ok = !!me && R.onRequiredPage(req);
-      if (!multi && ok) where.appendChild(h('<span class="ok">✓ Ready on this page</span>'));
+      const auto = viewOrder() && mode() === 'posts';
+      const req = multi ? null : R.requiredPage(site, mode(), me || 'you', viewOrder());
+      if (!multi) ok = !!me && (auto || R.onRequiredPage(req));
+      if (auto && ok) where.appendChild(h('<span class="ok">✓ Pluck will use your Reels tab, where Instagram shows view counts. Photos have no views, so they are not included.</span>'));
+      else if (!multi && ok) where.appendChild(h('<span class="ok">✓ Ready on this page</span>'));
       else if (!multi && req) {
         const go = h('<button class="btn wide" type="button"></button>');
         go.textContent = `Go to ${req.label}`;

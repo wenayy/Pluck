@@ -177,10 +177,17 @@
   function igTileViews(link) {
     const icon = link.querySelector('svg[aria-label*="view count" i]');
     if (!icon) return null;
-    const m = A.textOf(link).replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*([kmb])?/i);
-    if (!m) return null;
-    const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || '').toLowerCase()] || 1;
-    return Math.round(parseFloat(m[1]) * mult);
+    // Read the number printed next to the eye icon (not likes/comments shown on hover).
+    let el = icon;
+    for (let i = 0; i < 4 && el && el !== link; i++) {
+      el = el.parentElement;
+      const m = el && A.textOf(el).replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*([kmb])?/i);
+      if (m) {
+        const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || '').toLowerCase()] || 1;
+        return Math.round(parseFloat(m[1]) * mult);
+      }
+    }
+    return null;
   }
 
   const IG_POST_RE = /\/(?:p|reel)\/([A-Za-z0-9_-]{5,})/;
@@ -280,7 +287,7 @@
   }
 
   /** Where each mode must run, so the right items are on screen. */
-  function requiredPage(site, mode, me) {
+  function requiredPage(site, mode, me, viewOrder) {
     if (site === 'x') {
       if (mode === 'timeline') return { path: `/${me}/with_replies`, label: 'your Replies tab' };
       if (mode === 'posts') return { path: `/${me}/with_replies`, label: 'your Replies tab (it lists posts and replies)' };
@@ -288,7 +295,8 @@
       if (mode === 'likes') return { path: '/i/history/likes', label: 'your Likes' };
     }
     if (site === 'instagram') {
-      if (mode === 'posts') return { path: `/${me}/`, label: 'your profile' };
+      // Only the Reels tab prints a view count on every tile.
+      if (mode === 'posts') return viewOrder ? { path: `/${me}/reels/`, label: 'your Reels tab' } : { path: `/${me}/`, label: 'your profile' };
       if (mode === 'stories') return { path: `/stories/${me}/`, label: 'your story' };
     }
     return null;
@@ -340,7 +348,7 @@
     if (!lang.startsWith('en')) throw new Error('Switch the site language to English for bulk delete (Settings → Language).');
     const me = site === 'x' ? xMe() : igMe();
     if (!me) throw new Error('Could not find your username. Make sure you are signed in.');
-    const req = requiredPage(site, opts.mode, me);
+    const req = requiredPage(site, opts.mode, me, !!opts.viewOrder);
     if (!onRequiredPage(req)) throw new Error(`Open ${req ? req.label : 'the right page'} first.`);
     const speed = (SPEEDS[site] || SPEEDS.x)[opts.speed === 'normal' ? 'normal' : 'safe'];
     const keep = parseKeepList(opts.keep);
