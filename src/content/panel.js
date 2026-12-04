@@ -707,46 +707,57 @@
 
     // ---- step 2: preview (a dry run that collects what it finds)
     let found = [];
-    $('#d-find').addEventListener('click', async () => {
-      const signal = A.createSignal();
-      state.del = { signal };
-      $('#d-find').disabled = true;
-      $('#d-find').textContent = 'Looking through your account…';
-      found = [];
+    /**
+     * Look through the account (nothing is deleted), then order what matched
+     * and keep the top N. The preview and "delete without preview" both use
+     * this, so both always pick exactly the same posts.
+     */
+    async function scanMatches(signal, onFound) {
+      let list = [];
       const skipped = {};
-      try {
-        await runPhases({ dryRun: true }, signal, (e) => {
-          if (e.type === 'item') {
-            found.push(e);
-            $('#d-find').textContent = `Looking… ${found.length} found so far`;
-          } else if (e.type === 'skip') skipped[e.reason] = (skipped[e.reason] || 0) + 1;
-        });
-      } catch (err) {
-        $('#where').textContent = err.message || String(err);
-      }
-      $('#d-find').textContent = 'Preview what will be deleted';
-      $('#d-find').disabled = false;
+      await runPhases({ dryRun: true }, signal, (e) => {
+        if (e.type === 'item') {
+          list.push(e);
+          onFound(list.length);
+        } else if (e.type === 'skip') skipped[e.reason] = (skipped[e.reason] || 0) + 1;
+      });
       window.scrollTo({ top: 0 });
-      if (!found.length && !Object.keys(skipped).length) return;
-      // Order everything that matched, then keep the top N the user asked for.
       const order = $('#d-order').value;
       const sorter = ORDER_SORT[order];
       // Ordering by views or likes: anything whose count Pluck couldn't read is
       // left out instead of guessed, so it never lands in "least viewed" by mistake.
       const stat = /viewed/.test(order) ? 'views' : /liked/.test(order) ? 'likes' : null;
       if (stat) {
-        const unknown = found.filter((f) => f[stat] == null).length;
+        const unknown = list.filter((f) => f[stat] == null).length;
         if (unknown) {
           skipped[`${stat === 'views' ? 'view' : 'like'} count unknown`] = unknown;
-          found = found.filter((f) => f[stat] != null);
+          list = list.filter((f) => f[stat] != null);
         }
       }
-      if (sorter) found.sort(sorter);
+      if (sorter) list.sort(sorter);
       const n = top();
-      if (n && found.length > n) {
-        skipped['beyond your top'] = found.length - n;
-        found = found.slice(0, n);
+      if (n && list.length > n) {
+        skipped['beyond your top'] = list.length - n;
+        list = list.slice(0, n);
       }
+      return { list, skipped };
+    }
+
+    $('#d-find').addEventListener('click', async () => {
+      const signal = A.createSignal();
+      state.del = { signal };
+      $('#d-find').disabled = true;
+      $('#d-find').textContent = 'Looking through your account…';
+      found = [];
+      let skipped = {};
+      try {
+        ({ list: found, skipped } = await scanMatches(signal, (n) => ($('#d-find').textContent = `Looking… ${n} found so far`)));
+      } catch (err) {
+        $('#where').textContent = err.message || String(err);
+      }
+      $('#d-find').textContent = 'Preview what will be deleted';
+      $('#d-find').disabled = false;
+      if (!found.length && !Object.keys(skipped).length) return;
       renderPreview(skipped);
       show('s-preview');
     });
@@ -810,11 +821,31 @@
       quickReady();
       $('#q-go').focus();
     });
-    $('#q-go').addEventListener('click', () => {
+    // Without a preview Pluck still looks first, so your Order and Top are
+    // respected exactly (e.g. the 20 least viewed), then deletes just those.
+    $('#q-go').addEventListener('click', async () => {
       if ($('#q-confirm').value.trim().toUpperCase() !== 'DELETE') return;
       $('#q-confirm').value = '';
       quickReady();
-      startDelete(null);
+      const signal = A.createSignal();
+      state.del = { signal };
+      const btn = $('#q-go');
+      btn.textContent = 'Finding what matches…';
+      let list = [];
+      try {
+        ({ list } = await scanMatches(signal, (n) => (btn.textContent = `Finding what matches… ${n} looked at`)));
+      } catch (err) {
+        $('#where').textContent = err.message || String(err);
+      }
+      btn.textContent = 'Delete now, no preview';
+      if (signal.stopped) return;
+      if (!list.length) {
+        found = [];
+        renderPreview({});
+        show('s-preview');
+        return;
+      }
+      startDelete(list);
     });
 
     /**
