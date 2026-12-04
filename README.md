@@ -1,0 +1,91 @@
+# Pluck – One-Click Media Saver
+
+> **pluck** (verb): to pull something off quickly, like picking a fruit.
+> Hover a photo or video, click once, and it is saved.
+
+Pluck is a Chrome extension (Manifest V3) for **Instagram, Threads, X and LinkedIn**:
+
+- **One click:** posts, reels, carousels, stories, highlights, tweets, GIFs, LinkedIn videos and images
+- **Best quality:** the largest image (X photos at `name=orig`) and the highest-bitrate MP4
+- **Bulk download:** a whole profile, all stories of a user, or every highlight, with filters for type, dates and count
+- **Bulk delete, for your own account only:** X posts, replies, reposts and likes; Instagram posts and stories. It is guarded by a dry run, a typed confirmation and rate limits
+- **Fast:** no extra network calls in the normal path, and parsing runs while the browser is idle
+- **Private:** nothing leaves your browser, and there are no servers and no analytics
+
+## Why it doesn't break like other downloaders
+
+Most downloaders call one private API, and when the site changes that API they break. In December 2026, Instagram's old web endpoints (`web_profile_info`, `reels_media`, `feed/user`) answer 404/500, and X removed `data-testid` and `<time>` from its timeline. Pluck does not depend on either. It uses **four sources of truth, tried in order**:
+
+| # | Source | How | Breaks when |
+|---|--------|-----|-------------|
+| 1 | **The page's own data** | `hook.js` runs in the page at `document_start` and reads the JSON the site already downloaded for you (fetch/XHR), without changing it | the site stops sending media JSON to its own app (it can't) |
+| 2 | **Exact file match** | every media file name is indexed; the `<img>`/`<video>` under the pointer is matched to its post and carousel position | never needs post ids |
+| 3 | **Targeted fallbacks** | Instagram `media/{id}/info` then the public embed; X public syndication; a page-state probe for players that play `blob:` videos (LinkedIn 2026) | one of them changes, and the others still work |
+| 4 | **What's on screen** | the visible image itself (upgraded to original size on X) | — |
+
+Downloads go through Chrome's own download manager, through a small queue (3 at a time), so bulk jobs don't flood the browser or the site.
+
+## Install (developer mode)
+
+1. Download or clone this repo (or unzip `pluck-<version>.zip`)
+2. Open `chrome://extensions` and turn on **Developer mode**
+3. **Load unpacked**, then choose the folder that contains `manifest.json`
+4. Reload any Instagram/X/Threads/LinkedIn tab that was already open
+
+## Use
+
+- **Hover** any photo or video. A button appears at its top-right. **Click** to save that item; use **▾** to pick carousel items, save all of them, or copy the file link.
+- **Keyboard:** <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> saves the hovered item (or the open post or story), <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> saves the whole post, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> opens the bulk tools.
+- **Right-click** media, then **Download with Pluck**.
+- **Toolbar button:** lists every post Pluck found on the page and opens the **Bulk tools**.
+- **Settings:** file-name pattern (`Pluck/{site}/{author}_{id}_{index}`), per-site switches, download history, delete log.
+
+### Bulk delete, safely
+
+1. Open the page it asks for (e.g. `x.com/<you>/with_replies` for posts and replies, `x.com/i/history/likes` for likes).
+2. Keep **Dry run** on first. It only counts and outlines what it *would* delete.
+3. Set limits: *only before/after a date*, *at most N*, a *never delete* list, *keep pinned*, *save the media first*.
+4. Turn off dry run and type `DELETE`. You can pause or stop it at any time.
+
+It only clicks the site's own menus (More → Delete → Delete), checks that every item is yours, waits like a person (X: 2–3 s, Instagram: 5–9 s per item, with longer rests), and stops after 3 failures in a row. The site's UI must be in English.
+
+## Project layout
+
+```
+manifest.json
+src/
+  page/hook.js            page world: reads the site's own responses; React-state probe
+  shared/util.js          JSON helpers, file names, Instagram shortcode <-> id
+  shared/parsers/         meta.js (Instagram + Threads), x.js, linkedin.js
+  content/store.js        posts indexed by id, alias and media file name
+  content/ui.js           hover button, menu, toasts (Shadow DOM)
+  content/sites/          one adapter per site: find the post, fallbacks, page media
+  content/bulk/           automation helpers, bulk collect, bulk delete
+  content/panel.js        bulk tools panel
+  content/main.js         wiring: ingest (idle-time), hover, resolve, messages
+  background/sw.js        downloads, queue, history, shortcuts, context menu
+  popup/ options/         toolbar popup and settings page
+tests/
+  unit/                   node:test, using fixtures from real (anonymised) responses
+  e2e/run_e2e.py          loads the real extension in Chrome against stand-in sites
+```
+
+## Development
+
+```bash
+npm install          # only esbuild, for the live test bundle
+npm test             # 22 unit tests
+npm run test:e2e     # 23 end-to-end checks in Chrome (needs Chrome / Chrome for Testing + Python Playwright)
+npm run lint         # manifest paths exist + every script parses
+npm run build        # dist/pluck-<version>.zip
+```
+
+## Publishing to the Chrome Web Store
+
+- Developer account (one-time US$5), 128×128 icon (included), at least one 1280×800 screenshot, and a privacy policy (the *Privacy* section in Settings can be its basis: no data collected).
+- Permission reasons: `downloads` (save files), `storage` (settings and history), `contextMenus` (right-click item), and host access to the four sites (read the media you are viewing).
+- Policy: the store does not allow extensions that facilitate *unauthorized* downloading of copyrighted content, and it does not feature video downloaders. Present Pluck as a tool for saving your own posts and content you have permission to keep. Don't use the sites' names or logos in the extension's name or icon.
+
+## License
+
+MIT
