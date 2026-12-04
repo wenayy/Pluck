@@ -81,3 +81,5 @@ h2 { font-size: 12px; margin: 0; font-weight: 600; color: var(--muted); }
 .recent-strip .ph { display: grid; place-items: center; color: var(--muted); font-size: 18px; }
 
 .foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12px; }
+.coffee { color: #ffdd00; text-decoration: none; font-weight: 600; }
+.coffee:hover { text-decoration: underline; }
