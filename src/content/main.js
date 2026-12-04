@@ -377,7 +377,8 @@
       scanEmbeddedJson();
       const posts = store.all().slice(0, 80);
       const page = adapter.pageContext();
-      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts });
+      const target = Pluck.bulk.collect.detect(adapter.name);
+      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts, target: { kind: target.kind, label: target.label }, canDelete: ['x', 'instagram'].includes(adapter.name) });
       return false;
     }
     if (msg.type === 'download-current' || msg.type === 'download-context') {
@@ -400,7 +401,7 @@
       return true;
     }
     if (msg.type === 'open-panel') {
-      Pluck.panel.open(adapter.name);
+      Pluck.panel.open(adapter.name, msg.mode);
       reply({ ok: true });
       return false;
     }

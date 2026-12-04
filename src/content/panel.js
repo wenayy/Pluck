@@ -16,14 +16,18 @@
       display: flex; flex-direction: column; background: #17171a; color: #f1f1f4; border-radius: 14px;
       border: 1px solid #2d2d34; box-shadow: 0 12px 40px rgba(0,0,0,.5); font-size: 13px; line-height: 1.45;
     }
-    header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #2d2d34; }
-    header strong { font-size: 14px; }
+    header { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; border-bottom: 1px solid #2d2d34; }
+    .titles { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    .titles strong { font-size: 14px; }
+    .titles span { font-size: 12px; }
+    .badge { width: 30px; height: 30px; border-radius: 9px; flex: none; background: #8a7dff center/18px no-repeat;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1zM5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1z'/%3E%3C/svg%3E"); }
+    .panel[data-mode="delete"] .badge { background-color: #e5484d;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M9 3h6a1 1 0 0 1 1 1v1h4a1 1 0 1 1 0 2h-1v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7H4a1 1 0 0 1 0-2h4V4a1 1 0 0 1 1-1zm-2 4v12h10V7H7zm3 2a1 1 0 0 1 1 1v6a1 1 0 1 1-2 0v-6a1 1 0 0 1 1-1zm4 0a1 1 0 0 1 1 1v6a1 1 0 1 1-2 0v-6a1 1 0 0 1 1-1z'/%3E%3C/svg%3E"); }
+    .panel[data-mode="delete"] { border-color: #5a2a2e; }
     .x { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: #aaa; font-size: 18px; }
     .x:hover { background: #26262c; color: #fff; }
-    .tabs { display: flex; gap: 4px; padding: 8px 10px 0; }
-    .tab { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 8px 8px 0 0; color: #a3a3ad; font-weight: 600; }
-    .tab[aria-selected="true"] { color: #fff; background: #222228; }
-    .body { padding: 12px 14px 14px; overflow: auto; background: #222228; border-radius: 0 0 14px 14px; flex: 1; }
+    .body { padding: 12px 14px 14px; overflow: auto; background: #222228; border-radius: 0 0 14px 14px; flex: 1; padding-top: 14px; }
     .target { padding: 8px 10px; border-radius: 8px; background: #2b2b33; margin-bottom: 10px; }
     .muted { color: #9b9ba6; }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
@@ -43,6 +47,7 @@
     .bar { height: 6px; background: #17171a; border-radius: 99px; overflow: hidden; margin: 8px 0; }
     .bar > i { display: block; height: 100%; width: 0; background: #8a7dff; transition: width .2s; }
     .log { max-height: 140px; overflow: auto; font: 11px ui-monospace, Menlo, monospace; background: #17171a; border-radius: 8px; padding: 6px 8px; margin-top: 8px; }
+    .log:empty { display: none; }
     .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .warn { background: #3a2323; border: 1px solid #6b2b2b; color: #ffd7d7; padding: 8px 10px; border-radius: 8px; margin: 8px 0; }
     .hint { font-size: 12px; }
@@ -63,49 +68,55 @@
   };
   const $ = (sel) => shadow.querySelector(sel);
 
-  function open(siteName) {
+  let mode = 'download';
+  const DELETE_SITES = ['x', 'instagram'];
+  const TITLES = {
+    download: { title: 'Bulk download', sub: 'Save a whole profile, story or highlight' },
+    delete: { title: 'Clean up my account', sub: 'Remove your own posts and activity' },
+  };
+
+  /** Open one tool: 'download' (save everything) or 'delete' (remove your own content). */
+  function open(siteName, toolMode = 'download') {
     site = siteName;
-    if (host && host.isConnected) {
-      host.style.display = '';
-      refresh();
-      return;
-    }
+    mode = toolMode === 'delete' && DELETE_SITES.includes(site) ? 'delete' : 'download';
+    if (!host || !host.isConnected) build();
+    host.style.display = '';
+    const panel = $('.panel');
+    panel.dataset.mode = mode;
+    panel.setAttribute('aria-label', `Pluck ${TITLES[mode].title}`);
+    $('#title').textContent = TITLES[mode].title;
+    $('#subtitle').textContent = TITLES[mode].sub;
+    $('#dl').hidden = mode !== 'download';
+    $('#del').hidden = mode !== 'delete';
+    if (mode === 'download') renderDownload();
+    else renderDelete();
+  }
+
+  function build() {
     host = document.createElement('pluck-panel');
     host.style.cssText = 'all: initial;';
     shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `<style>${CSS}</style>`;
     shadow.appendChild(
-      h(`<section class="panel" role="dialog" aria-label="Pluck bulk tools">
-        <header><strong>Pluck · Bulk tools</strong><button class="x" type="button" aria-label="Close">×</button></header>
-        <div class="tabs" role="tablist">
-          <button class="tab" role="tab" data-tab="dl" aria-selected="true">Download all</button>
-          <button class="tab" role="tab" data-tab="del" aria-selected="false">Delete mine</button>
-        </div>
+      h(`<section class="panel" role="dialog">
+        <header>
+          <span class="badge" aria-hidden="true"></span>
+          <div class="titles"><strong id="title"></strong><span id="subtitle" class="muted"></span></div>
+          <button class="x" type="button" aria-label="Close">×</button>
+        </header>
         <div class="body"><div id="dl"></div><div id="del" hidden></div></div>
       </section>`)
     );
     document.documentElement.appendChild(host);
     for (const ev of ['keydown', 'keyup', 'keypress']) shadow.addEventListener(ev, (e) => e.stopPropagation());
+    shadow.addEventListener('keydown', (e) => e.key === 'Escape' && close());
     $('.x').addEventListener('click', close);
-    shadow.querySelectorAll('.tab').forEach((t) =>
-      t.addEventListener('click', () => {
-        shadow.querySelectorAll('.tab').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
-        $('#dl').hidden = t.dataset.tab !== 'dl';
-        $('#del').hidden = t.dataset.tab !== 'del';
-      })
-    );
-    if (!['x', 'instagram'].includes(site)) $('[data-tab="del"]').hidden = true;
-    refresh();
   }
 
   function close() {
     if (state.dl && state.dl.signal) state.dl.signal.stop();
+    if (state.del && state.del.signal) state.del.signal.stop();
     if (host) host.style.display = 'none';
-  }
-
-  function refresh() {
-    renderDownload();
-    if (['x', 'instagram'].includes(site)) renderDelete();
   }
 
   // ------------------------------------------------------- download tab ---

@@ -210,7 +210,7 @@ async function sendToActiveTab(message) {
 chrome.commands.onCommand.addListener((command) => {
   if (command === 'download-current') sendToActiveTab({ type: 'download-current' });
   if (command === 'download-all') sendToActiveTab({ type: 'download-current', all: true });
-  if (command === 'open-panel') sendToActiveTab({ type: 'open-panel' });
+  if (command === 'open-panel') sendToActiveTab({ type: 'open-panel', mode: 'download' });
 });
 
 const SITE_PATTERNS = [

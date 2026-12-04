@@ -108,7 +108,7 @@
       "suggested_key": {
         "default": "Alt+Shift+B"
       },
-      "description": "Open the bulk tools (download all / delete mine)"
+      "description": "Open bulk download for the current profile, story or highlight"
     }
   }
 }
