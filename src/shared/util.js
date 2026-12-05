@@ -219,8 +219,21 @@
   /** Does the post still need its real file addresses fetched? */
   const hasPending = (post) => !!post && post.items.some((i) => i.pending);
 
+  /**
+   * fetch() that behaves like the page's own request. In Firefox a content
+   * script's plain fetch carries the extension's origin, which sites reject
+   * for signed-in calls; `content.fetch` sends it as the page. Chrome's
+   * content-script fetch already does this.
+   */
+  function pageFetch(url, init) {
+    /* global content */
+    if (typeof content !== 'undefined' && content && typeof content.fetch === 'function') return content.fetch(url, init);
+    return fetch(url, init);
+  }
+
   /** Expose for Node tests as well. */
   Pluck.util = {
+    pageFetch,
     parseJsonLoose,
     walk,
     pickLargest,

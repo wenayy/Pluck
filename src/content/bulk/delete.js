@@ -311,7 +311,7 @@
   }
 
   async function igApi(path, method) {
-    const res = await fetch(path, { method: method || 'GET', headers: igHeaders(), credentials: 'include', body: method === 'POST' ? '' : undefined });
+    const res = await Pluck.util.pageFetch(path, { method: method || 'GET', headers: igHeaders(), credentials: 'include', body: method === 'POST' ? '' : undefined });
     const text = await res.text();
     let json = null;
     try {

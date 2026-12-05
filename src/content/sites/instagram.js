@@ -53,7 +53,7 @@
   }
 
   async function igApi(path) {
-    const res = await fetch(path, {
+    const res = await Pluck.util.pageFetch(path, {
       credentials: 'include',
       headers: {
         'X-IG-App-ID': APP_ID,
@@ -81,7 +81,7 @@
     }
     // 2) Public embed page (works signed out for public posts).
     try {
-      const html = await (await fetch(`/p/${code}/embed/captioned/`, { credentials: 'omit' })).text();
+      const html = await (await Pluck.util.pageFetch(`/p/${code}/embed/captioned/`, { credentials: 'omit' })).text();
       const posts = Pluck.meta.parseEmbedHtml(html);
       if (posts[0]) return posts[0];
     } catch (_) {

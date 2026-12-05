@@ -4,7 +4,9 @@
  * - Fetches public X syndication data when the page had none.
  * - Keyboard shortcut, right-click menu and download history.
  */
-importScripts('../shared/util.js', '../shared/parsers/x.js', 'downloads.js');
+// Chrome runs this as a service worker and loads the helpers here; Firefox
+// lists them as background scripts in its manifest, so they are already loaded.
+if (typeof importScripts === 'function') importScripts('../shared/util.js', '../shared/parsers/x.js', 'downloads.js');
 
 const U = self.Pluck.util;
 

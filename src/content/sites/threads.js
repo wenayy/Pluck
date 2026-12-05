@@ -45,7 +45,7 @@
     if (!ctx.id) return null;
     const user = ctx.author || (location.pathname.match(USER_RE) || [])[1] || '_';
     try {
-      const html = await (await fetch(`/@${user}/post/${ctx.id}`, { credentials: 'include' })).text();
+      const html = await (await Pluck.util.pageFetch(`/@${user}/post/${ctx.id}`, { credentials: 'include' })).text();
       const posts = [];
       const re = /<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/g;
       let m;
