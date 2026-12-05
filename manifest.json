@@ -3,7 +3,7 @@
   "name": "Pluck – Instagram Reels & Twitter Video Downloader",
   "short_name": "Pluck",
   "homepage_url": "https://wenayy.github.io/Pluck/",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "Download Instagram reels, stories, posts and Twitter/X videos & GIFs in HD with one click. Plus Threads, LinkedIn and bulk save.",
   "minimum_chrome_version": "111",
   "icons": {

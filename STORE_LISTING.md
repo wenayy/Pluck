@@ -86,3 +86,26 @@ Pluck is not affiliated with Instagram, Meta, X, Threads or LinkedIn. Please dow
 
 ## Small promo tile (440×280)
 Icon on the left, text: "Reels & Twitter videos. One click."
+
+---
+
+# Microsoft Edge Add-ons (partner.microsoft.com/dashboard/microsoftedge)
+
+- Package: `dist/pluck-<version>-edge.zip` (same build as Chrome)
+- Name, description, category (Productivity), screenshots, promo tiles: same as Chrome
+- Privacy policy URL: https://wenayy.github.io/Pluck/privacy.html
+- Registration is free. Review usually takes up to 7 business days.
+
+# Firefox Add-ons (addons.mozilla.org/developers)
+
+- Package: `dist/pluck-<version>-firefox.zip`
+- Name in Firefox (45-character limit): Pluck – Reels & Twitter Video Downloader
+- Summary (250 max): use the Chrome summary
+- Description: same as Chrome; AMO supports basic Markdown
+- Categories: Photos, Music & Videos; Social & Communication
+- Support site: https://wenayy.github.io/Pluck/ · Support email: optional
+- License: MIT
+- Requires Firefox 128 or newer
+- Source code: AMO may ask for it; the package is not minified, so link https://github.com/wenayy/Pluck
+- Data collection: none
+- Registration is free. Automatic checks take minutes; a human review can follow.
