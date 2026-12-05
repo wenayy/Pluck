@@ -87,3 +87,6 @@ html, body { overflow-x: hidden; }
 .report { text-align: center; padding: 0 14px 10px; font-size: 12px; }
 .report a { color: var(--muted, #9a9aa6); text-decoration: none; }
 .report a:hover { color: #ff8a8d; text-decoration: underline; }
+.grant { margin: 10px 14px 0; padding: 12px; border-radius: 12px; background: #2a2340; border: 1px solid #5a4fb0; font-size: 13px; }
+.grant p { margin: 0 0 8px; }
+.grant button { width: 100%; padding: 9px; border: 0; border-radius: 9px; background: #8a7dff; color: #fff; font-weight: 700; cursor: pointer; }

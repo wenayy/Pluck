@@ -102,7 +102,26 @@ async function renderRecent() {
   }
 }
 
+/**
+ * Firefox lets people switch off site access. Without it Pluck can't run, so
+ * offer a one-click way to give it back.
+ */
+async function checkSiteAccess() {
+  try {
+    const origins = chrome.runtime.getManifest().host_permissions || [];
+    if (!chrome.permissions || (await chrome.permissions.contains({ origins }))) return;
+    $('#grant').hidden = false;
+    $('#grantBtn').addEventListener('click', async () => {
+      const ok = await chrome.permissions.request({ origins });
+      if (ok) $('#grant').hidden = true;
+    });
+  } catch (_) {
+    /* not supported: nothing to do */
+  }
+}
+
 async function init() {
+  checkSiteAccess();
   $('#version').textContent = chrome.runtime.getManifest().version;
   const s = await chrome.storage.sync.get({ enabled: true });
   const toggle = $('#enabled');
