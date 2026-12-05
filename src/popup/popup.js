@@ -152,7 +152,11 @@ async function init() {
       '',
       '(A screenshot helps a lot: attach one if you can.)',
     ].join('\n');
-    chrome.tabs.create({ url: `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` });
+    // With an address set, open the mail app; otherwise open a prefilled GitHub issue.
+    const url = /@/.test(to)
+      ? `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+      : `https://github.com/wenayy/Pluck/issues/new?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace('Hi Vinay,\n\n', ''))}`;
+    chrome.tabs.create({ url });
     window.close();
   });
 
