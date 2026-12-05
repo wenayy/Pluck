@@ -84,3 +84,6 @@ h2 { font-size: 12px; margin: 0; font-weight: 600; color: var(--muted); }
 .coffee { color: #ffdd00; text-decoration: none; font-weight: 600; }
 .coffee:hover { text-decoration: underline; }
 html, body { overflow-x: hidden; }
+.report { text-align: center; padding: 0 14px 10px; font-size: 12px; }
+.report a { color: var(--muted, #9a9aa6); text-decoration: none; }
+.report a:hover { color: #ff8a8d; text-decoration: underline; }

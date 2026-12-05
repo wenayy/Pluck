@@ -111,6 +111,51 @@ async function init() {
     chrome.storage.sync.set({ enabled: toggle.checked });
     setStatus(toggle.checked ? '' : 'off', toggle.checked ? 'On' : 'Paused');
   });
+  // Report a bug: opens the user's mail app with the subject and a short form filled in.
+  // The address lives in support.js (window.PLUCK_SUPPORT_EMAIL).
+  $('#reportBug').addEventListener('click', async (e) => {
+    e.preventDefault();
+    const to = window.PLUCK_SUPPORT_EMAIL || '';
+    const v = chrome.runtime.getManifest().version;
+    let site = 'unknown';
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab && tab.url) site = new URL(tab.url).hostname;
+    } catch (_) {
+      /* no tab access */
+    }
+    const ua = navigator.userAgent;
+    const browser = (ua.match(/(Edg|OPR|Brave|Chrome)\/[\d.]+/) || [ua])[0];
+    const subject = `[Pluck v${v}] Bug report`;
+    const body = [
+      'Hi Vinay,',
+      '',
+      'What happened:',
+      '',
+      '',
+      'What I expected:',
+      '',
+      '',
+      'Steps to reproduce:',
+      '1. ',
+      '2. ',
+      '3. ',
+      '',
+      'Link to the post or page (if any):',
+      '',
+      '',
+      '----- please keep this part -----',
+      `Pluck version: ${v}`,
+      `Site: ${site}`,
+      `Browser: ${browser}`,
+      `OS: ${navigator.platform}`,
+      '',
+      '(A screenshot helps a lot: attach one if you can.)',
+    ].join('\n');
+    chrome.tabs.create({ url: `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` });
+    window.close();
+  });
+
   $('#openOptions').addEventListener('click', (e) => {
     e.preventDefault();
     chrome.runtime.openOptionsPage();
