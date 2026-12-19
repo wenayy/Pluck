@@ -22,7 +22,7 @@
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .group {
       position: fixed; z-index: 2147483646; display: none; align-items: stretch;
-      height: 28px; border-radius: 14px; overflow: hidden;
+      height: 26px; border-radius: 13px; overflow: hidden;
       background: rgba(18, 18, 20, 0.82); color: #fff;
       box-shadow: 0 2px 10px rgba(0,0,0,.35); backdrop-filter: blur(6px);
       border: 1px solid rgba(255,255,255,.14);
@@ -34,11 +34,17 @@
     }
     button:hover { background: rgba(255,255,255,.14); }
     button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: -2px; }
-    .main { padding-left: 9px; }
+    .group svg { width: 13px; height: 13px; }
+    .main { padding: 0 7px; background: #5b4cf0; }
+    .main:hover { background: #7063fa; }
+    .main[aria-busy="true"] { cursor: progress; }
+    .main.done { background: #13794b; }
+    .count:empty { display: none; }
+    @media (prefers-reduced-motion: reduce) { .group .spin { animation: none; } }
     .speed { display: none; align-items: center; border-right: 1px solid rgba(255,255,255,.18); }
     .speed.show { display: flex; }
-    .speed button { padding: 0 7px; font-size: 14px; }
-    .speed .rate { min-width: 34px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; padding: 0 2px; }
+    .speed button { padding: 0 5px; font-size: 12px; }
+    .speed .rate { min-width: 27px; text-align: center; font-size: 10px; font-variant-numeric: tabular-nums; cursor: pointer; padding: 0 2px; }
     .more { border-left: 1px solid rgba(255,255,255,.18); padding: 0 6px; }
     .count { font-variant-numeric: tabular-nums; opacity: .9; }
     .spin { animation: spin .8s linear infinite; }
@@ -68,8 +74,18 @@
 
   let host, shadow, group, mainBtn, moreBtn, menu, toastEl, toastTimer;
 
+  const lifecycle = new AbortController();
+  function destroy() {
+    lifecycle.abort();
+    clearTimeout(toastTimer);
+    host?.remove();
+  }
   function ensure() {
-    if (host && host.isConnected) return;
+    if (lifecycle.signal.aborted) return;
+    if (host) {
+      if (!host.isConnected) (document.body || document.documentElement).appendChild(host);
+      return;
+    }
     host = document.createElement('pluck-ui');
     host.style.cssText = 'all: initial; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483646;';
     shadow = host.attachShadow({ mode: 'open' });
@@ -118,7 +134,7 @@
       (e) => {
         if (!e.composedPath().includes(host)) hideMenu();
       },
-      true
+      { capture: true, signal: lifecycle.signal }
     );
   }
 
@@ -134,13 +150,13 @@
     const speed = shadow.querySelector('.speed');
     speed.classList.toggle('show', !!video);
     if (video) setRate(video.playbackRate);
-    const w = group.offsetWidth || (video ? 160 : 72);
-    const top = Math.max(8, Math.min(window.innerHeight - 36, rect.top + 10));
+    group.classList.add('show');
+    setLabel(label);
+    const w = group.offsetWidth;
+    const top = Math.max(8, Math.min(window.innerHeight - group.offsetHeight - 8, rect.top + 10));
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, rect.right - w - 10));
     group.style.top = `${top}px`;
     group.style.left = `${left}px`;
-    group.classList.add('show');
-    setLabel(label);
   }
 
   function setLabel(label) {
@@ -152,6 +168,9 @@
     ensure();
     const icon = state === 'busy' ? ICON_SPIN : state === 'done' ? ICON_OK : ICON_DOWN;
     const count = shadow.querySelector('.count').textContent;
+    mainBtn.classList.toggle('done', state === 'done');
+    mainBtn.setAttribute('aria-busy', String(state === 'busy'));
+    mainBtn.setAttribute('aria-label', state === 'busy' ? 'Saving' : state === 'done' ? 'Saved' : 'Download');
     mainBtn.innerHTML = `${icon}<span class="count">${count}</span>`;
   }
 
@@ -162,7 +181,7 @@
   }
 
   function isVisible() {
-    return !!group && group.classList.contains('show');
+    return !!host?.isConnected && !!group && group.classList.contains('show');
   }
 
   function containsPoint(x, y) {
@@ -217,6 +236,7 @@
       menu.appendChild(b);
     }
     const r = group.getBoundingClientRect();
+    moreBtn.setAttribute('aria-expanded', 'true');
     menu.classList.add('show');
     const mh = menu.offsetHeight;
     const mw = menu.offsetWidth;
@@ -228,6 +248,7 @@
   }
 
   function hideMenu() {
+    moreBtn?.setAttribute('aria-expanded', 'false');
     if (menu) menu.classList.remove('show');
   }
 
@@ -240,6 +261,6 @@
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), kind === 'error' ? 5000 : 2600);
   }
 
-  const api = { setRate, onSpeed: null, showAt, hide, setState, setLabel, showMenu, hideMenu, toast, isVisible, containsPoint, onMain: null, onMore: null };
+  const api = { destroy, setRate, onSpeed: null, showAt, hide, setState, setLabel, showMenu, hideMenu, toast, isVisible, containsPoint, onMain: null, onMore: null };
   Pluck.ui = api;
 })(globalThis);

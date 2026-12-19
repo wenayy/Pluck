@@ -71,9 +71,10 @@ Pluck is not affiliated with Instagram, Meta, X, Threads or LinkedIn. Please dow
 ## Privacy practices tab
 - Single purpose: "Download photos and videos from Instagram, X, Threads and LinkedIn, and help users manage (bulk download or delete) their own posts on those sites."
 - downloads: "Saves the photos and videos the user chooses to their computer."
-- storage: "Keeps the user's settings and download history on their own device."
+- storage: "Saves preferences using browser sync, keeps history locally and tracks pending downloads in session storage."
 - contextMenus: "Adds a 'Download with Pluck' item to the right-click menu."
-- Host permissions (instagram.com, x.com, twitter.com, threads, linkedin.com, cdn.syndication.twimg.com): "Shows the download button on these sites and finds the media files on the page the user is viewing; the syndication host gives the video file address for X posts."
+- scripting: "Pluck checks for and restores its bundled scripts in already-open tabs on supported sites after installation, updates or a lost connection. This restores media detection and controls without requiring a page refresh. No remotely hosted code is executed."
+- Host permissions: "Pluck uses instagram.com, x.com, twitter.com, threads.com, threads.net and linkedin.com to detect media, display download and playback controls, and support user-initiated bulk downloads. On Instagram and X it also supports user-initiated cleanup of the user's own account. Pluck queries cdn.syndication.twimg.com for public X media details when the page lacks them."
 - Remote code: No.
 - Data usage: tick nothing. Certify: does not sell data, does not use or transfer data for unrelated purposes, not for creditworthiness.
 

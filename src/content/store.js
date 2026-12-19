@@ -12,7 +12,7 @@
   const MAX_POSTS = 3000;
   const byId = new Map(); // "site:id" -> post
   const byAsset = new Map(); // asset file name -> { post, index }
-  const order = []; // insertion order for trimming
+  const order = new Map(); // insertion order for trimming
   const listeners = new Set();
 
   const SOURCE_RANK = { page: 3, ssr: 3, api: 2, embed: 1, syndication: 1, dom: 0 };
@@ -27,6 +27,18 @@
         if (k && k.length > 6) byAsset.set(k, { post, index });
       }
     });
+  }
+
+  function unindex(post) {
+    for (const id of [post.id, ...(post.aliases || [])]) {
+      const key = keyOf(post.site, id);
+      if (byId.get(key) === post) byId.delete(key);
+    }
+    for (const item of post.items) {
+      for (const key of [item.key, item.urlKey, U.assetKey(item.thumb)]) {
+        if (byAsset.get(key)?.post === post) byAsset.delete(key);
+      }
+    }
   }
 
   function better(oldP, newP) {
@@ -56,14 +68,17 @@
       post.repostedBy = post.repostedBy || old.repostedBy;
       for (const k of ['views', 'likes', 'comments']) if (post[k] == null) post[k] = old[k];
     }
+    if (order.has(k)) unindex(order.get(k));
     post.seenAt = Date.now();
     byId.set(k, post);
     for (const a of post.aliases || []) if (a && a !== post.id) byId.set(keyOf(post.site, a), post);
     indexAssets(post);
-    order.push(k);
-    if (order.length > MAX_POSTS) {
-      const drop = order.splice(0, order.length - MAX_POSTS);
-      for (const d of drop) byId.delete(d);
+    order.delete(k);
+    order.set(k, post);
+    if (order.size > MAX_POSTS) {
+      const [key, oldest] = order.entries().next().value;
+      unindex(oldest);
+      order.delete(key);
     }
     listeners.forEach((fn) => {
       try {

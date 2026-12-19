@@ -12,7 +12,16 @@
 
   const Pluck = root.Pluck;
   if (!Pluck || root.__pluckContent) return;
-  root.__pluckContent = true;
+  // Clear detached UI from an earlier installation. Version 1.6.0 may
+  // recreate its warning on the first pointer event after an upgrade.
+  document.querySelectorAll('pluck-ui, pluck-panel').forEach(node => node.remove());
+  function removeLegacyToast() {
+    for (const node of document.querySelectorAll('pluck-ui')) {
+      const toast = node.shadowRoot?.querySelector('.toast');
+      if (toast?.textContent.startsWith('Pluck was updated.')) node.remove();
+    }
+  }
+  document.addEventListener('mousemove', removeLegacyToast, { once: true, capture: true });
 
   const U = Pluck.util;
   const C = Pluck.sites.common;
@@ -24,9 +33,7 @@
 
   let settings = { enabled: true, showButton: true, sites: {} };
 
-  // When Pluck is updated or reloaded, Chrome cuts this old copy of the script
-  // off from the extension ("Extension context invalidated"). Detect that,
-  // switch this copy off quietly, and ask once for a page reload.
+  // A missing receiver can be temporary. Only retire a detached context.
   let retired = false;
   function alive() {
     try {
@@ -38,10 +45,29 @@
   function retire() {
     if (retired) return;
     retired = true;
-    ui.hide();
-    ui.toast('Pluck was updated. Reload this page to keep using it.');
+    observer.disconnect();
+    clearTimeout(scanTimer);
+    current = pending = null;
+    lifecycle.abort();
+    queue.length = 0;
+    ui.destroy();
   }
-  const isGone = (err) => !alive() || /context invalidated|receiving end does not exist/i.test(String((err && err.message) || err));
+  const lifecycle = new AbortController();
+  const signal = lifecycle.signal;
+
+  async function sendDownload(message) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await chrome.runtime.sendMessage(message);
+      } catch (err) {
+        // Retry only definite non-delivery. A closed reply port may mean
+        // Chrome has already started the download.
+        if (!alive() || !/receiving end does not exist/i.test(err.message)) throw err;
+        if (attempt === 2) throw new Error('Could not reach Pluck. Try again in a moment.');
+        await new Promise(resolve => setTimeout(resolve, attempt ? 600 : 150));
+      }
+    }
+  }
   const stats = { responses: 0, ssr: 0, posts: 0 };
 
   // ---------------------------------------------------------------- settings
@@ -49,11 +75,12 @@
     try {
       chrome.storage.sync.get({ enabled: true, showButton: true, sites: {} }, (s) => {
         settings = s || settings;
-        if (!isOn()) ui.hide();
+        scheduleUpdate();
       });
-      chrome.storage.onChanged.addListener((changes) => {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'sync') return;
         for (const k of Object.keys(changes)) settings[k] = changes[k].newValue;
-        if (!isOn()) ui.hide();
+        scheduleUpdate();
       });
     } catch (_) {
       /* extension reloaded */
@@ -103,6 +130,7 @@
   }
 
   document.addEventListener('pluck:response', (e) => {
+    if (!alive()) return retire();
     const detail = e.detail;
     if (typeof detail !== 'string') return;
     const nl = detail.indexOf('\n');
@@ -112,7 +140,7 @@
     queueBytes += body.length;
     while (queueBytes > MAX_QUEUE_BYTES && queue.length > 1) queueBytes -= queue.shift().length;
     if (!idleHandle) idleHandle = idle(flushQueue, { timeout: 1000 });
-  });
+  }, { signal });
 
   const scanned = new WeakSet();
   function scanEmbeddedJson() {
@@ -228,12 +256,12 @@
     return { kind, size };
   }
 
-  async function download(post, indices) {
+  async function download(post, indices, requestId) {
     if (U.hasPending(post)) post = await completePost(post);
     const items = indices.map((i) => ({ ...post.items[i], index: i })).filter((it) => !it.pending);
     if (!items.length) throw new Error('could not get the video file. Open the post and try again');
-    const res = await chrome.runtime.sendMessage({
-      type: 'download',
+    const res = await sendDownload({
+      type: 'download', requestId,
       post: { site: post.site, id: post.id, author: post.author, caption: post.caption, takenAt: post.takenAt, total: post.items.length, source: post.source },
       items,
       pageUrl: location.href,
@@ -245,29 +273,40 @@
   // ------------------------------------------------------------------ hover
   let current = null; // { ctx, el, rect }
   let pending = null; // promise of resolve() for current
-  let lastPoint = { x: 0, y: 0 };
+  let lastPoint = null;
   let raf = 0;
-
-  let lastTarget = null;
   function onPointer(e) {
-    if (retired) return;
-    if (!alive()) return retire();
     lastPoint = { x: e.clientX, y: e.clientY };
-    // Same element under the pointer as last time: nothing to recompute.
-    if (e.target === lastTarget && current && current.el.isConnected) return;
-    lastTarget = e.target;
-    if (raf) return;
+    // DOM changes, scrolling and settings changes schedule their own checks.
+    if (alive() && current && current.el === e.target && current.el.isConnected && ui.isVisible() &&
+        current.page === location.href && current.source === (e.target.currentSrc || e.target.src)) return;
+    scheduleUpdate();
+  }
+  function scheduleUpdate() {
+    if (raf || retired || !lastPoint) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
       update();
     });
   }
 
+  function clearHover() {
+    current = pending = null;
+    ui.hide();
+  }
   function update() {
-    if (!isOn() || settings.showButton === false) return ui.hide();
+    if (retired || !lastPoint) return;
+    if (!alive()) return retire();
+    if (!isOn() || settings.showButton === false) return clearHover();
     const { x, y } = lastPoint;
-    if (ui.containsPoint(x, y)) return;
-    const el = C.mediaAtPoint(x, y);
+    // The controls can cover the pointer while the site recycles the video.
+    // Re-read the underlying post even when the control itself is hovered.
+    const overControls = current && current.el.isConnected && ui.containsPoint(x, y);
+    const el = overControls ? current.el : C.mediaAtPoint(x, y);
+    if (overControls) {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= innerHeight || !rect.width || !rect.height) return clearHover();
+    }
     if (!el || !adapter.accepts(el)) {
       // Keep the button while the pointer is on the media's own controls
       // (same post), but never for media hidden behind something else.
@@ -281,16 +320,16 @@
       pending = null;
       return ui.hide();
     }
-    if (current && current.el === el) {
+    const ctx = adapter.contextFor(el);
+    if (!ctx) return clearHover();
+    const source = el.currentSrc || el.src;
+    if (current && current.el === el && current.ctx.id === ctx.id && current.ctx.index === ctx.index &&
+        current.source === source && current.poster === el.poster && current.page === location.href) {
       ui.showAt(el.getBoundingClientRect(), current.label, el.tagName === 'VIDEO' ? el : null);
       return;
     }
-    const ctx = adapter.contextFor(el);
-    if (!ctx) {
-      current = null;
-      return ui.hide();
-    }
-    current = { ctx, el, label: '' };
+    ui.hideMenu();
+    current = { ctx, el, source, poster: el.poster, page: location.href, label: '' };
     pending = null;
     ui.setState('idle');
     ui.showAt(el.getBoundingClientRect(), '', el.tagName === 'VIDEO' ? el : null);
@@ -317,55 +356,74 @@
     }, 180);
   }
 
-  function keepPinned() {
-    if (current && current.el.isConnected && ui.isVisible()) ui.showAt(current.el.getBoundingClientRect(), current.label, current.el.tagName === 'VIDEO' ? current.el : null);
-  }
-
   async function getResolved() {
     if (!current) return null;
-    if (!pending) pending = resolve(current.ctx);
-    return pending;
+    const mine = current;
+    if (!pending) pending = resolve(mine.ctx);
+    try {
+      return await pending;
+    } finally {
+      // Never cache a failed lookup or a signed URL across later clicks.
+      if (current === mine) pending = null;
+    }
   }
 
-  // Files started from this tab that Chrome has not finished yet.
-  let waiting = 0;
-  let finishedOk = 0;
-  let lastName = '';
-
+  // Chrome may finish a small file before the start request replies.
+  // Keep completion feedback scoped to each request, including early events.
+  const saves = new Map();
+  function finishSave(save) {
+    clearTimeout(save.timer);
+    saves.delete(save.id);
+    if (save.target === current) {
+      ui.setState(save.failed ? 'idle' : 'done');
+      if (!save.failed) setTimeout(() => {
+        if (save.target === current && ![...saves.values()].some(s => s.target === current)) ui.setState('idle');
+      }, 1500);
+    }
+    if (save.failed) ui.toast(save.failed, 'error');
+    else ui.toast(save.done > 1 ? `Saved ${save.done} files` : `Saved · ${save.filename}`);
+  }
   async function runDownload(post, indices) {
     ui.setState('busy');
+    const save = { id: crypto.randomUUID(), target: current, done: 0 };
+    saves.set(save.id, save);
     try {
-      const res = await download(post, indices);
+      const res = await download(post, indices, save.id);
       if (!res.count) {
+        saves.delete(save.id);
         ui.setState('idle');
         ui.toast(res.skipped ? 'Already downloading' : 'Nothing to download');
-        return;
+        return { ok: false, error: res.skipped ? 'Already downloading' : 'Nothing to download' };
       }
-      waiting += res.count;
-      ui.toast(res.count > 1 ? `Saving ${res.count} files…` : 'Saving…');
-      // The button turns into a check only when Chrome reports the file finished.
+      save.count = res.count;
+      if (save.done >= save.count) finishSave(save);
+      else {
+        ui.toast(res.count > 1 ? `Saving ${res.count} files…` : 'Saving…');
+        save.timer = setTimeout(() => {
+          saves.delete(save.id);
+          if (save.target === current) ui.setState('idle');
+        }, 120000);
+      }
+      return { ok: true };
     } catch (err) {
+      saves.delete(save.id);
       ui.setState('idle');
-      if (isGone(err)) return retire();
+      if (!alive()) return retire();
       ui.toast(`Could not download: ${err.message || err}`, 'error');
+      return { ok: false, error: err.message || String(err) };
     }
   }
 
   function onDownloadFinished(msg) {
-    waiting = Math.max(0, waiting - 1);
-    if (msg.ok) {
-      finishedOk++;
-      lastName = msg.filename;
-    } else {
-      ui.setState('idle');
-      ui.toast(msg.cancelled ? 'Download cancelled' : `Could not save: ${msg.reason}`, msg.cancelled ? undefined : 'error');
+    const save = saves.get(msg.requestId);
+    if (!save) {
+      ui.toast(msg.ok ? `Saved · ${msg.filename}` : msg.reason, msg.ok ? undefined : 'error');
+      return;
     }
-    if (waiting === 0 && finishedOk) {
-      ui.setState('done');
-      ui.toast(finishedOk > 1 ? `Saved ${finishedOk} files` : `Saved · ${lastName}`);
-      finishedOk = 0;
-      setTimeout(() => ui.setState('idle'), 1500);
-    }
+    save.done++;
+    if (msg.ok) save.filename = msg.filename;
+    else save.failed = msg.cancelled ? 'Download cancelled' : `Could not save: ${msg.reason}`;
+    if (save.done >= save.count) finishSave(save);
   }
 
   // ---------------------------------------------------------- speed ---
@@ -385,23 +443,26 @@
   document.addEventListener(
     'play',
     (e) => {
+      if (!alive()) return retire();
       const v = e.target;
       if (tabRate !== 1 && v && v.tagName === 'VIDEO' && v.playbackRate !== tabRate) v.playbackRate = tabRate;
     },
-    true
+    { capture: true, signal }
   );
   // Sites reset the speed when they swap the source; put it back.
   document.addEventListener(
     'ratechange',
     (e) => {
+      if (!alive()) return retire();
       const v = e.target;
       if (tabRate !== 1 && v && v.tagName === 'VIDEO' && v.playbackRate === 1 && !v.paused) v.playbackRate = tabRate;
       if (current && current.el === v) ui.setRate(v.playbackRate);
     },
-    true
+    { capture: true, signal }
   );
 
   ui.onMain = async () => {
+    update();
     if (!current) return;
     ui.setState('busy');
     const r = await getResolved().catch(() => null);
@@ -415,6 +476,7 @@
   };
 
   ui.onMore = async () => {
+    update();
     if (!current) return;
     ui.setState('busy');
     const r = await getResolved().catch(() => null);
@@ -487,12 +549,13 @@
     (e) => {
       lastContextTarget = C.mediaAtPoint(e.clientX, e.clientY) || e.target;
     },
-    true
+    { capture: true, signal }
   );
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (!msg || typeof msg !== 'object') return false;
+    if (retired || !msg || typeof msg !== 'object') return false;
     if (msg.type === 'list') {
+      if (queue.length) flushQueue(null);
       scanEmbeddedJson();
       const posts = store.all().slice(0, 80);
       const page = adapter.pageContext();
@@ -515,9 +578,8 @@
           return reply({ ok: false });
         }
         const indices = msg.all || r.index == null ? r.post.items.map((_, i) => i) : [r.index];
-        await runDownload(r.post, indices);
-        reply({ ok: true });
-      })();
+        reply(await runDownload(r.post, indices));
+      })().catch(err => reply({ ok: false, error: err.message }));
       return true;
     }
     if (msg.type === 'open-panel') {
@@ -539,34 +601,39 @@
         reply({ ok: false, error: 'Post is no longer on this page' });
         return false;
       }
-      runDownload(post, msg.indices || post.items.map((_, i) => i)).then(() => reply({ ok: true }));
+      runDownload(post, msg.indices || post.items.map((_, i) => i)).then(reply);
       return true;
     }
     return false;
   });
 
   // ------------------------------------------------------------------- start
-  loadSettings();
-  document.addEventListener('mousemove', onPointer, { passive: true, capture: true });
-  window.addEventListener('scroll', keepPinned, { passive: true, capture: true });
-  window.addEventListener('resize', keepPinned, { passive: true });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') ui.hideMenu();
-  });
-
-  scanEmbeddedJson();
-  let scanTimer = 0;
-  new MutationObserver(() => {
-    if (scanTimer) return;
+  const observer = new MutationObserver(records => {
+    if (retired || scanTimer) return;
+    if (!records.some(r => r.type === 'attributes' || r.addedNodes.length || r.removedNodes.length)) return;
     scanTimer = setTimeout(() => {
       scanTimer = 0;
+      if (!alive()) return retire();
+      removeLegacyToast();
+      scheduleUpdate();
       scanEmbeddedJson();
-      if (current && !current.el.isConnected) {
-        current = null;
-        ui.hide();
-      }
-    }, 400);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+    }, 250);
+  });
+  let scanTimer = 0;
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'poster', 'srcset', 'href'] });
+  root.__pluckContent = true;
+  loadSettings();
+  const capture = { passive: true, capture: true, signal };
+  document.addEventListener('mousemove', onPointer, capture);
+  document.addEventListener('mouseleave', () => { lastPoint = null; clearHover(); }, { signal });
+  window.addEventListener('scroll', scheduleUpdate, capture);
+  window.addEventListener('resize', scheduleUpdate, { signal });
+  window.addEventListener('pageshow', scheduleUpdate, { signal });
+  document.addEventListener('visibilitychange', scheduleUpdate, { signal });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') ui.hideMenu();
+  }, { signal });
+  scanEmbeddedJson();
 
   Pluck.debug = { store, stats, resolve, adapter, resolvePageTarget };
 })(globalThis);

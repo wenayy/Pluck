@@ -24,7 +24,8 @@ function setStatus(kind, text) {
 }
 
 async function openTool(tabId, mode) {
-  await chrome.tabs.sendMessage(tabId, { type: 'open-panel', mode }).catch(() => {});
+  const result = await chrome.tabs.sendMessage(tabId, { type: 'open-panel', mode }).catch(() => null);
+  if (!result?.ok) return setStatus('idle', 'Reopen Pluck to reconnect');
   window.close();
 }
 
@@ -52,16 +53,25 @@ function renderSite(tabId, data) {
   }
 
   const pageId = data.page && data.page.id;
-  const isCurrent = (p) => !!pageId && (p.id === pageId || p.aliases.includes(pageId));
+  const isCurrent = (p) => !!pageId && (p.id === pageId || p.aliases?.includes(pageId));
   const sorted = posts.slice().sort((a, b) => isCurrent(b) - isCurrent(a));
   const list = $('#list');
   list.textContent = '';
   $('#none').hidden = sorted.length > 0;
   $('#saveAll').hidden = sorted.length < 2;
   $('#saveAll').onclick = async () => {
-    $('#saveAll').textContent = 'Saving…';
-    for (const p of sorted.slice(0, 40)) await chrome.tabs.sendMessage(tabId, { type: 'download-post', site: p.site, id: p.id }).catch(() => {});
-    $('#saveAll').textContent = 'Saved ✓';
+    const button = $('#saveAll');
+    button.disabled = true;
+    let started = 0;
+    const selection = sorted.slice(0, 40);
+    for (const p of selection) {
+      button.textContent = `Starting ${started + 1} of ${selection.length}…`;
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'download-post', site: p.site, id: p.id }).catch(() => null);
+      if (!res?.ok) break;
+      started++;
+    }
+    button.textContent = `${started} of ${selection.length} started`;
+    setTimeout(() => { button.disabled = false; button.textContent = 'Save all'; }, 2500);
   };
 
   for (const post of sorted.slice(0, 40)) {
@@ -80,6 +90,10 @@ function renderSite(tabId, data) {
       const res = await chrome.tabs.sendMessage(tabId, { type: 'download-post', site: post.site, id: post.id }).catch(() => null);
       const ok = !!(res && res.ok);
       btn.classList.toggle('done', ok);
+      btn.classList.toggle('failed', !ok);
+      btn.title = ok ? 'Download requested' : res?.error || 'Could not start. Try again.';
+      btn.setAttribute('aria-label', btn.title);
+      if (!ok) setStatus('idle', 'Download failed. Try again.');
       btn.innerHTML = ok ? DONE_ICON : SAVE_ICON;
       btn.disabled = false;
     });
@@ -139,7 +153,7 @@ async function init() {
     let site = 'unknown';
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab && tab.url) site = new URL(tab.url).hostname;
+      if (tab && /^https?:/.test(tab.url || '')) site = new URL(tab.url).hostname;
     } catch (_) {
       /* no tab access */
     }
@@ -171,9 +185,9 @@ async function init() {
       '',
       '(A screenshot helps a lot: attach one if you can.)',
     ].join('\n');
-    // With an address set, open the mail app; otherwise open a prefilled GitHub issue.
+    // With an address set, open Gmail compose in a new tab (mailto: does nothing without a desktop mail app); otherwise open a prefilled GitHub issue.
     const url = /@/.test(to)
-      ? `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+      ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
       : `https://github.com/wenayy/Pluck/issues/new?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace('Hi Vinay,\n\n', ''))}`;
     chrome.tabs.create({ url });
     window.close();
@@ -186,23 +200,28 @@ async function init() {
   renderRecent();
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const data = tab ? await chrome.tabs.sendMessage(tab.id, { type: 'list' }).catch(() => null) : null;
-  if (data && data.ok) {
-    setStatus(toggle.checked ? '' : 'off', toggle.checked ? `Active on ${data.label}` : 'Paused');
-    renderSite(tab.id, data);
+  if (!tab || !SUPPORTED.test(tab.url || '')) {
+    $('#offSite').hidden = false;
+    setStatus(toggle.checked ? '' : 'off', toggle.checked ? 'Ready' : 'Paused');
     return;
   }
-  $('#offSite').hidden = false;
-  if (tab && SUPPORTED.test(tab.url || '')) {
-    setStatus('idle', 'Needs a reload');
-    $('#reload').hidden = false;
-    $('#reloadBtn').onclick = () => {
-      chrome.tabs.reload(tab.id);
-      window.close();
-    };
-  } else {
-    setStatus(toggle.checked ? '' : 'off', toggle.checked ? 'Ready' : 'Paused');
+  async function connect() {
+    $('#retry').disabled = true;
+    setStatus('idle', 'Connecting…');
+    const list = () => chrome.tabs.sendMessage(tab.id, { type: 'list' }, { frameId: 0 }).catch(() => null);
+    let data = await list();
+    if (!data?.ok) {
+      await chrome.runtime.sendMessage({ type: 'connect-tab', tabId: tab.id }).catch(() => null);
+      data = await list();
+    }
+    $('#offSite').hidden = $('#reconnect').hidden = !!data?.ok;
+    $('#retry').disabled = false;
+    if (!data?.ok) return setStatus('idle', 'Connection unavailable');
+    setStatus(toggle.checked ? '' : 'off', toggle.checked ? `Active on ${data.label}` : 'Paused');
+    renderSite(tab.id, data);
   }
+  $('#retry').onclick = connect;
+  await connect();
 }
 
 init();

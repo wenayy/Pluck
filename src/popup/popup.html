@@ -13,7 +13,7 @@
         <img src="../../icons/icon32.png" alt="" width="24" height="24" />
         <div class="brand-text">
           <strong>Pluck</strong>
-          <span id="status" class="status"><i class="dot"></i><span id="statusText">Ready</span></span>
+          <span id="status" role="status" class="status"><i class="dot"></i><span id="statusText">Ready</span></span>
         </div>
       </div>
       <label class="switch" title="Turn Pluck on or off">
@@ -71,7 +71,7 @@
         <ul id="list" class="list"></ul>
         <div id="none" class="empty" hidden>
           <p>No photos or videos here yet.</p>
-          <p class="muted">Posts with only text have nothing to download. Scroll a little, then reopen Pluck.</p>
+          <p class="muted">Posts with only text have nothing to download. Scroll to a post with media or hover over a video to save it.</p>
         </div>
       </section>
 
@@ -83,10 +83,10 @@
           <a class="site" href="https://www.threads.com/" target="_blank" rel="noopener"><span class="logo th">@</span>Threads</a>
           <a class="site" href="https://www.linkedin.com/feed/" target="_blank" rel="noopener"><span class="logo li">in</span>LinkedIn</a>
         </div>
-        <div id="reload" class="notice" hidden>
-          <strong>Reload this tab once.</strong>
-          <span>Tabs opened before Pluck was installed need one refresh.</span>
-          <button id="reloadBtn" class="btn primary" type="button">Reload tab</button>
+        <div id="reconnect" class="notice" hidden>
+          <strong>Pluck couldn’t connect to this tab</strong>
+          <span>Check site access in your browser, then try again.</span>
+          <button id="retry" class="btn primary" type="button">Reconnect</button>
         </div>
       </section>
 

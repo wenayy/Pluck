@@ -412,7 +412,7 @@
         go.disabled = false;
         return;
       }
-      const res = await chrome.runtime.sendMessage({ type: 'download-batch', entries });
+      const res = await chrome.runtime.sendMessage({ type: 'download-batch', entries }).catch(() => null);
       if (!res || !res.ok) {
         go.textContent = 'Could not start';
         go.disabled = false;

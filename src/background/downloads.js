@@ -28,27 +28,45 @@
   let tracked = null; // loaded lazily from session storage
   const queue = []; // pending bulk tasks { jobId, post, item }
   const jobs = new Map(); // jobId -> { id, tabId, total, done, failed, cancelled }
-  let saveTimer = 0;
-
-  async function loadTracked() {
-    if (tracked) return tracked;
-    const got = await chrome.storage.session.get(TRACK_KEY).catch(() => ({}));
-    tracked = new Map(Object.entries(got[TRACK_KEY] || {}).map(([k, v]) => [Number(k), v]));
-    return tracked;
+  const starting = new Set();
+  let loading;
+  function loadTracked() {
+    if (!loading) {
+      loading = chrome.storage.session.get([TRACK_KEY, 'pendingBatch']).then(data => {
+        const batch = data.pendingBatch || {};
+        for (const task of batch.queue || []) queue.push(task);
+        for (const job of batch.jobs || []) jobs.set(job.id, job);
+        tracked = new Map(Object.entries(data[TRACK_KEY] || {}).map(([k, v]) => [Number(k), v]));
+        return tracked;
+      }).catch(err => { loading = null; throw err; });
+    }
+    return loading;
   }
 
+  // Save the queue and its in-flight records together. Chrome can suspend
+  // the worker between download events, even with files still transferring.
+  let saveTimer = 0;
   function persistTracked() {
     if (saveTimer) return;
     saveTimer = setTimeout(() => {
       saveTimer = 0;
-      chrome.storage.session.set({ [TRACK_KEY]: Object.fromEntries(tracked) }).catch(() => {});
-    }, 200);
+      const files = Object.fromEntries(tracked);
+      chrome.storage.session.set({
+        [TRACK_KEY]: files,
+        pendingBatch: { queue, jobs: [...jobs.values()] },
+      }).catch(async err => {
+        // Keep completion tracking working if a large batch exceeds quota.
+        console.warn('Pluck could not checkpoint the batch', err.message);
+        await chrome.storage.session.remove('pendingBatch');
+        await chrome.storage.session.set({ [TRACK_KEY]: files });
+      });
+    }, 100);
   }
 
   // Serialise history writes so two finishing downloads never overwrite each other.
   let historyChain = Promise.resolve();
   function addHistory(entry) {
-    historyChain = historyChain.then(async () => {
+    historyChain = historyChain.catch(() => {}).then(async () => {
       const { [HISTORY_KEY]: list = [] } = await chrome.storage.local.get(HISTORY_KEY);
       await chrome.storage.local.set({ [HISTORY_KEY]: [entry, ...list].slice(0, HISTORY_MAX) });
     });
@@ -108,24 +126,31 @@
 
   async function isInFlight(url) {
     const t = await loadTracked();
+    if (starting.has(url)) return true;
     for (const v of t.values()) if (v.url === url) return true;
     return false;
   }
 
   // ---------------------------------------------------------------- start ---
-  async function start({ url, filename, saveAs, entry, tabId, jobId }) {
-    const id = await chrome.downloads.download({ url, filename, saveAs: !!saveAs, conflictAction: 'uniquify' });
+  async function start({ url, filename, saveAs, entry, tabId, jobId, requestId }) {
     const t = await loadTracked();
-    t.set(id, { url, entry, tabId, jobId: jobId || null, wanted: filename });
-    persistTracked();
-    return id;
+    if (starting.has(url) || [...t.values()].some(rec => rec.url === url)) return null;
+    starting.add(url);
+    try {
+      const id = await chrome.downloads.download({ url, filename, saveAs: !!saveAs, conflictAction: 'uniquify' });
+      t.set(id, { url, entry, tabId, requestId, jobId: jobId || null, wanted: filename });
+      persistTracked();
+      return id;
+    } finally {
+      starting.delete(url);
+    }
   }
 
   /**
    * One click / shortcut / popup. Returns { started, skipped }.
    * Files already downloading are skipped, not started a second time.
    */
-  async function downloadNow(settings, post, items, tabId) {
+  async function downloadNow(settings, post, items, tabId, requestId) {
     let started = 0;
     let skipped = 0;
     for (const it of items) {
@@ -135,14 +160,17 @@
         continue;
       }
       const filename = filenameFor(settings, post, it);
-      await start({ url: it.url, filename, saveAs: settings.saveAs && items.length === 1, entry: makeEntry(post, it, filename), tabId });
-      started++;
+      const id = await start({ url: it.url, filename, saveAs: settings.saveAs && items.length === 1, entry: makeEntry(post, it, filename), tabId, requestId });
+      if (id == null) skipped++;
+      else started++;
     }
     return { started, skipped };
   }
 
   // ------------------------------------------------------------ bulk jobs ---
   function reportJob(job) {
+    if (job.done + job.failed >= job.total) jobs.delete(job.id);
+    persistTracked();
     notifyTab(job.tabId, { type: 'batch-progress', jobId: job.id, total: job.total, done: job.done, failed: job.failed });
   }
 
@@ -170,7 +198,8 @@
         }
         const filename = filenameFor(settings, task.post, task.item);
         try {
-          await start({ url: task.item.url, filename, saveAs: false, entry: makeEntry(task.post, task.item, filename), tabId: job.tabId, jobId: job.id });
+          const id = await start({ url: task.item.url, filename, saveAs: false, entry: makeEntry(task.post, task.item, filename), tabId: job.tabId, jobId: job.id });
+          if (id == null) { job.done++; reportJob(job); }
         } catch (_) {
           job.failed++;
           reportJob(job);
@@ -181,7 +210,8 @@
     }
   }
 
-  function enqueueBatch(tabId, entries, settingsPromise) {
+  async function enqueueBatch(tabId, entries, settingsPromise) {
+    await loadTracked();
     const id = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const job = { id, tabId, total: 0, done: 0, failed: 0, cancelled: false };
     const seen = new Set();
@@ -193,14 +223,20 @@
         job.total++;
       }
     }
+    if (!job.total) throw new Error('No downloadable files');
     jobs.set(id, job);
+    persistTracked();
     pump(settingsPromise);
     return job;
   }
 
-  function cancelBatch(jobId) {
-    const job = jobs.get(jobId);
-    if (job) job.cancelled = true;
+  async function cancelBatch(jobId) {
+    await loadTracked();
+    jobs.delete(jobId);
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].jobId === jobId) queue.splice(i, 1);
+    }
+    persistTracked();
   }
 
   // ------------------------------------------------------- finish / fail ---
@@ -209,8 +245,8 @@
     NETWORK_FAILED: 'Network error',
     NETWORK_TIMEOUT: 'Network timed out',
     NETWORK_DISCONNECTED: 'You are offline',
-    SERVER_FORBIDDEN: 'The site refused the file (link expired — reload the page)',
-    SERVER_BAD_CONTENT: 'The site refused the file (link expired — reload the page)',
+    SERVER_FORBIDDEN: 'File link expired. Reopen the post and try again',
+    SERVER_BAD_CONTENT: 'File link expired. Reopen the post and try again',
     FILE_NO_SPACE: 'Disk is full',
     FILE_ACCESS_DENIED: 'No permission to write to the Downloads folder',
   };
@@ -227,15 +263,15 @@
       persistTracked();
 
       if (state === 'complete') {
-        const [item] = await chrome.downloads.search({ id: delta.id });
+        const [item] = await chrome.downloads.search({ id: delta.id }).catch(() => []);
         const filename = shortPath(item && item.filename, rec.wanted);
-        await addHistory({ ...rec.entry, filename, at: Date.now(), downloadId: delta.id, bytes: item ? item.fileSize || item.totalBytes || 0 : 0 });
-        if (!rec.jobId) notifyTab(rec.tabId, { type: 'download-finished', ok: true, filename });
+        await addHistory({ ...rec.entry, filename, at: Date.now(), downloadId: delta.id, bytes: item ? item.fileSize || item.totalBytes || 0 : 0 }).catch(err => console.warn('Pluck could not update history', err.message));
+        if (!rec.jobId) notifyTab(rec.tabId, { type: 'download-finished', requestId: rec.requestId, ok: true, filename });
       } else {
         const code = (delta.error && delta.error.current) || '';
         // A cancelled download leaves an entry in Chrome's list; tidy it up.
         if (code === 'USER_CANCELED') chrome.downloads.erase({ id: delta.id }).catch(() => {});
-        if (!rec.jobId) notifyTab(rec.tabId, { type: 'download-finished', ok: false, cancelled: code === 'USER_CANCELED', reason: REASONS[code] || 'Download failed' });
+        if (!rec.jobId) notifyTab(rec.tabId, { type: 'download-finished', requestId: rec.requestId, ok: false, cancelled: code === 'USER_CANCELED', reason: REASONS[code] || 'Download failed' });
       }
 
       if (rec.jobId) {

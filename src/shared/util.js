@@ -225,7 +225,8 @@
    * for signed-in calls; `content.fetch` sends it as the page. Chrome's
    * content-script fetch already does this.
    */
-  function pageFetch(url, init) {
+  function pageFetch(url, init = {}) {
+    if (!init.signal && (!init.method || init.method === 'GET')) init = { ...init, signal: AbortSignal.timeout(12000) };
     /* global content */
     if (typeof content !== 'undefined' && content && typeof content.fetch === 'function') return content.fetch(url, init);
     return fetch(url, init);

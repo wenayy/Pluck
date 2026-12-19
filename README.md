@@ -6,6 +6,12 @@
 
 ![Pluck downloading an Instagram reel in one click](docs/img/screenshot-1.png)
 
+## [Version 1.6.1](https://github.com/wenayy/Pluck/releases/tag/v1.6.1)
+
+The smaller toolbar leaves more of the video visible. Pluck reconnects to open tabs after updates, follows reused video players as you scroll and remembers queued downloads while the background worker sleeps.
+
+[Download the Chrome ZIP](https://github.com/wenayy/Pluck/releases/download/v1.6.1/Pluck-1.6.1.zip) · [Installation instructions](#install-developer-mode)
+
 ## Features
 
 - **Instagram downloader:** reels, posts, carousels (one item or all), stories and highlights in full quality.
@@ -65,7 +71,7 @@ Downloads go through Chrome's own download manager, through a small queue (3 at 
 1. Download or clone this repo (or unzip `pluck-<version>.zip`)
 2. Open `chrome://extensions` and turn on **Developer mode**
 3. **Load unpacked**, then choose the folder that contains `manifest.json`
-4. Reload any Instagram/X/Threads/LinkedIn tab that was already open
+4. Hover over media in an existing tab. If the controls are missing, check site access and choose **Reconnect** in the popup.
 
 ## Use
 
@@ -118,7 +124,7 @@ npm run build        # dist/pluck-<version>.zip
 ## Publishing to the Chrome Web Store
 
 - Developer account (one-time US$5), 128×128 icon (included), at least one 1280×800 screenshot, and a privacy policy (the *Privacy* section in Settings can be its basis: no data collected).
-- Permission reasons: `downloads` (save files), `storage` (settings and history), `contextMenus` (right-click item), and host access to the four sites (read the media you are viewing).
+- Permission reasons: `downloads` (save files), `storage` (settings and history), `contextMenus` (right-click item), `scripting` (restore bundled controls in open tabs), and host access (find media on supported sites, retrieve X media details and run account cleanup when requested).
 - Policy: the store does not allow extensions that facilitate *unauthorized* downloading of copyrighted content, and it does not feature video downloaders. Present Pluck as a tool for saving your own posts and content you have permission to keep. Don't use the sites' names or logos in the extension's name or icon.
 
 ## License
