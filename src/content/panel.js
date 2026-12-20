@@ -206,39 +206,21 @@
     ['least-viewed', 'Least viewed'],
     ['most-viewed', 'Most viewed'],
   ];
-  const num = (v, missing) => (v == null ? missing : v);
-  const ORDER_SORT = {
-    oldest: (a, b) => num(a.takenAt, Infinity) - num(b.takenAt, Infinity),
-    newest: (a, b) => num(b.takenAt, -1) - num(a.takenAt, -1),
-    'least-liked': (a, b) => num(a.likes, Infinity) - num(b.likes, Infinity),
-    'most-liked': (a, b) => num(b.likes, -1) - num(a.likes, -1),
-    'least-viewed': (a, b) => num(a.views, Infinity) - num(b.views, Infinity),
-    'most-viewed': (a, b) => num(b.views, -1) - num(a.views, -1),
-  };
+  const ORDER_SORT = Pluck.bulk.collect.SORTS;
   const SCAN_LIMIT = 5000;
-  const SORT_LABELS = [
-    ['newest', 'Newest first'],
-    ['oldest', 'Oldest first'],
-    ['most-viewed', 'Most viewed'],
-    ['least-viewed', 'Least viewed'],
-    ['most-liked', 'Most liked'],
-    ['least-liked', 'Least liked'],
-    ['most-commented', 'Most commented'],
-  ];
 
   function renderDownload() {
     const box = $('#dl');
     const C = Pluck.bulk.collect;
     const U = Pluck.util;
-    const target = C.detect(site);
+    const detected = C.detect(site);
+    const target = detected.kind === 'none' ? { site, kind: 'feed', label: 'Media loaded in this tab' } : detected;
     box.textContent = '';
-    if (target.kind === 'none') {
-      box.appendChild(
-        h(`<div class="empty-state"><p><strong>Open a profile, a story or a highlight.</strong></p>
-          <p class="muted">Pluck then finds every photo and video on it, e.g. instagram.com/<i>name</i>/reels, x.com/<i>name</i>/media, threads.com/@<i>name</i>.</p></div>`)
-      );
-      return;
-    }
+    const isReddit = site === 'reddit';
+    const isProfile = target.kind === 'profile';
+    const orders = U.mediaOrders(site);
+    const sortLabels = orders.map(order => [order.key, order.label]);
+    const findLabel = target.kind === 'feed' ? 'Refresh loaded posts' : null;
     const isStory = target.kind === 'stories' || target.kind === 'highlight';
     box.appendChild(
       h(`<div>
@@ -256,24 +238,25 @@
           <label>to <input type="date" id="f-to"></label>
         </div>
         <div class="row sortrow">
-          <label>Sort by <select id="f-sort">${SORT_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+          <label>Sort by <select id="f-sort">${sortLabels.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
           <label>Top <input type="number" id="f-limit" min="1" placeholder="all"></label>
         </div>
         <p class="hint muted" id="sort-hint" hidden></p>
-        <details class="filters">
+        <details class="filters" ${!isStory && site !== 'x' ? 'hidden' : ''}>
           <summary>More filters <span id="dl-fsum" class="muted"></span></summary>
-          ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="f-reposts"> Include reposts</label></div><div class="row"><label><input type="checkbox" id="f-noreplies"> Skip replies</label></div>' : ''}
+          ${site === 'x' && isProfile ? '<div class="row"><label><input type="checkbox" id="f-reposts"> Include reposts</label></div>' : ''}
+          ${site === 'x' ? '<div class="row"><label><input type="checkbox" id="f-noreplies"> Skip replies</label></div>' : ''}
           ${isStory ? `<div class="row"><label><input type="checkbox" id="f-walk" checked> Step through all ${target.kind === 'highlight' ? 'highlights' : 'stories'}</label></div>${target.kind === 'highlight' ? '<div class="row"><label><input type="checkbox" id="f-allhl" checked> Every loaded highlight</label></div>' : ''}` : ''}
         </details>
         <div class="headline"><span class="big dl" id="dl-count">0</span><span id="dl-sub">files found</span></div>
         <div class="thumbs" id="dl-thumbs"></div>
         <div class="bar" hidden><i></i></div>
         <div class="actions">
-          <button class="btn" id="dl-find" type="button">${isStory ? 'Find stories' : 'Find more (scroll)'}</button>
+          <button class="btn" id="dl-find" type="button">${findLabel || (isStory ? 'Find stories' : 'Find more (scroll)')}</button>
           <button class="btn" id="dl-stop" type="button" hidden>Stop</button>
           <button class="btn primary" id="dl-go" type="button" disabled>Download</button>
         </div>
-        <p class="hint muted">Pluck scrolls the page like a person would and saves the best quality. Keep this tab open while it works.</p>
+        <p class="hint muted">${findLabel ? 'Scroll the feed, then refresh to include newly loaded media.' : 'Find more scans for additional posts before applying the limit. Keep this tab open while it works.'}</p>
       </div>`)
     );
     $('#dl-target').textContent = target.label;
@@ -288,7 +271,7 @@
       walk: !!($('#f-walk') && $('#f-walk').checked),
       allHighlights: !!($('#f-allhl') && $('#f-allhl').checked),
       ...whenDates(),
-      limit: Number($('#f-limit').value) || 0,
+      limit: Math.max(0, Math.floor(Number($('#f-limit').value) || 0)),
     });
 
     /** "Older than N days" -> posts up to that day; "Between" -> both dates. */
@@ -304,8 +287,8 @@
     let selection = [];
     const metric = (post, sort) => {
       if (/viewed/.test(sort) && post.views != null) return `▶ ${U.compactNumber(post.views)}`;
-      if (/liked/.test(sort) && post.likes != null) return `♥ ${U.compactNumber(post.likes)}`;
-      if (sort === 'most-commented' && post.comments != null) return `💬 ${U.compactNumber(post.comments)}`;
+      if (/liked/.test(sort) && post.likes != null) return isReddit ? `${U.compactNumber(post.likes)} points` : `♥ ${U.compactNumber(post.likes)}`;
+      if (sort.endsWith('commented') && post.comments != null) return `💬 ${U.compactNumber(post.comments)}`;
       return '';
     };
 
@@ -323,11 +306,14 @@
         go.textContent = files ? `Download ${files}` : 'Download';
       }
       // Sorting by a number the site did not send is meaningless: say so.
-      const needs = /viewed/.test(f.sort) ? 'views' : /liked/.test(f.sort) ? 'likes' : f.sort === 'most-commented' ? 'comments' : null;
-      const missing = needs ? selection.filter((x) => x.post[needs] == null).length : 0;
+      const field = orders.find(order => order.key === f.sort)?.field;
+      const missing = field === 'files' ? 0 : selection.filter(({ post }) => post[field] == null).length;
       const hint = $('#sort-hint');
       hint.hidden = !missing;
-      if (missing) hint.textContent = site === 'instagram' && needs === 'views' ? `${missing} without a view count. Instagram shows views on the Reels tab: open it for the full ranking.` : `${missing} without a ${needs.replace(/s$/, '')} count are listed last.`;
+      const term = { views: 'views', takenAt: 'dates', comments: 'comments', likes: isReddit ? 'scores' : 'likes' }[field];
+      if (missing) hint.textContent = missing === selection.length
+        ? `No ${term} available for these posts. Showing loaded order.`
+        : `${missing} with unknown ${term} listed last.`;
       $('#f-range').hidden = $('#f-when').value !== 'range';
       const parts = [];
       if (f.reposts) parts.push('reposts');
@@ -360,8 +346,14 @@
     };
     const redraw = () => drawTimer || (drawTimer = setTimeout(draw, 120));
     draw();
-    box.querySelectorAll('input, select').forEach((i) => i.addEventListener('input', redraw));
-    box.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach((i) => i.addEventListener('change', redraw));
+    // Filter changes must update the preview before a click, even in a
+    // background tab where the browser throttles timers.
+    const updateFilters = () => {
+      clearTimeout(drawTimer);
+      draw();
+    };
+    box.querySelectorAll('select, input:not([type="radio"]):not([type="checkbox"])').forEach(i => i.addEventListener('input', updateFilters));
+    box.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach(i => i.addEventListener('change', updateFilters));
 
     $('#dl-find').addEventListener('click', async () => {
       const signal = A.createSignal();
@@ -374,20 +366,25 @@
         await C.collect(target, filters(), signal, redraw);
       } finally {
         $('#dl-find').disabled = false;
-        $('#dl-find').textContent = isStory ? 'Find stories' : 'Find more (scroll)';
+        $('#dl-find').textContent = findLabel || (isStory ? 'Find stories' : 'Find more (scroll)');
         $('#dl-stop').hidden = true;
         draw();
       }
     });
 
     $('#dl-go').addEventListener('click', async () => {
-      const f = filters();
-      selection = C.select(C.matching(target, f), f);
+      // Download the same snapshot shown in the preview. The feed may have
+      // changed while the user was reviewing a ranked selection.
+      if (drawTimer) {
+        clearTimeout(drawTimer);
+        draw();
+      }
       if (!selection.length) return;
+      const selected = selection.slice();
       const go = $('#dl-go');
       go.disabled = true;
       // Grid reels carry no video address: fetch those first, 2 at a time.
-      const todo = selection.filter((x) => x.indices.some((i) => x.post.items[i].pending));
+      const todo = selected.filter((x) => x.indices.some((i) => x.post.items[i].pending));
       let fetched = 0;
       const work = todo.slice();
       const worker = async () => {
@@ -403,7 +400,7 @@
       if (todo.length) await Promise.all([worker(), worker()]);
       let skipped = 0;
       const entries = [];
-      for (const { post, indices } of selection) {
+      for (const { post, indices } of selected) {
         const items = indices.map((i) => ({ ...post.items[i], index: i })).filter((it) => (it.pending ? (skipped++, false) : true));
         if (items.length) entries.push({ post: { site: post.site, id: post.id, author: post.author, caption: post.caption, takenAt: post.takenAt, total: post.items.length, source: post.source }, items });
       }
@@ -728,10 +725,10 @@
       // left out instead of guessed, so it never lands in "least viewed" by mistake.
       const stat = /viewed/.test(order) ? 'views' : /liked/.test(order) ? 'likes' : null;
       if (stat) {
-        const unknown = list.filter((f) => f[stat] == null).length;
+        const unknown = list.filter((f) => Pluck.util.metricValue(f[stat]) == null).length;
         if (unknown) {
           skipped[`${stat === 'views' ? 'view' : 'like'} count unknown`] = unknown;
-          list = list.filter((f) => f[stat] != null);
+          list = list.filter((f) => Pluck.util.metricValue(f[stat]) != null);
         }
       }
       if (sorter) list.sort(sorter);

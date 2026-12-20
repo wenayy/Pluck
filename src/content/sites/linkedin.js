@@ -131,7 +131,29 @@
     return isPostImage(el);
   }
 
+  // Some feed photos and direct videos only appear in the rendered post.
+  // Read explicit metadata only. Relative dates and abbreviated counts are ambiguous.
+  function refreshMedia() {
+    const seen = new Set();
+    for (const el of document.querySelectorAll('video, img[src*="media.licdn.com/dms/image"]')) {
+      if (!accepts(el) || isVideoCover(el)) continue;
+      const ctx = contextFor(el);
+      if (!ctx.box || ctx.id === 'post' || seen.has(ctx.id)) continue;
+      const post = fromStore(el) || domPost(ctx);
+      if (!post) continue;
+      seen.add(ctx.id);
+      const time = ctx.box.querySelector('time[datetime]')?.dateTime;
+      post.takenAt ??= U.metricValue(Date.parse(time));
+      post.likes ??= U.metricValue(ctx.box.getAttribute('data-reaction-count'));
+      post.comments ??= U.metricValue(ctx.box.getAttribute('data-comment-count'));
+      post.views ??= U.metricValue(ctx.box.getAttribute('data-view-count'));
+      if (!post.author) post.author = ctx.author;
+      if (post.source === 'dom') Pluck.store.add(post);
+    }
+  }
+
   Pluck.sites.linkedin = {
+    refreshMedia,
     name: 'linkedin',
     label: 'LinkedIn',
     matches: (h) => /(^|\.)linkedin\.com$/.test(h),

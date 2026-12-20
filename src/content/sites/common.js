@@ -113,7 +113,7 @@
     // Some players put the <video> in a sibling layer under a transparent
     // overlay: look inside the visible layers only.
     for (const el of visible.slice(0, 6)) {
-      const v = el.querySelector && el.querySelector('video');
+      const v = el.querySelector?.('video') || (el.tagName === 'SHREDDIT-PLAYER' && el.shadowRoot?.querySelector('video'));
       if (!v || !inDialog(v)) continue;
       const r = v.getBoundingClientRect();
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;

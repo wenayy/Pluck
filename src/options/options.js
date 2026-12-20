@@ -69,15 +69,30 @@ function formatBytes(n) {
 }
 
 let historyAll = [];
+const historyNames = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+function compareHistory(a, b, key) {
+  if (key === 'oldest' || key === 'newest') return U.comparePostMetric(a, b, 'at', key === 'oldest');
+  if (key === 'largest' || key === 'smallest') {
+    // Older history entries used 0 when the browser did not return a size.
+    if (!a.bytes || !b.bytes) return Number(!a.bytes) - Number(!b.bytes);
+    return U.comparePostMetric(a, b, 'bytes', key === 'smallest');
+  }
+  const left = key === 'filename' ? a.filename.split('/').pop() : a[key];
+  const right = key === 'filename' ? b.filename.split('/').pop() : b[key];
+  if (!left || !right) return Number(!left) - Number(!right);
+  return historyNames.compare(left, right);
+}
 
 function renderHistory() {
   const q = ($('#hSearch').value || '').trim().toLowerCase();
   const items = q ? historyAll.filter((h) => `${h.filename} ${h.site} ${h.author}`.toLowerCase().includes(q)) : historyAll;
+  const order = $('#hSort').value;
+  const sorted = items.slice().sort((a, b) => compareHistory(a, b, order));
   const list = $('#history');
   list.textContent = '';
   $('#historyEmpty').hidden = items.length > 0;
   $('#historyEmpty').textContent = historyAll.length ? 'No downloads match your search.' : 'Nothing saved yet. Hover any photo or video on a supported site and click the download button.';
-  for (const h of items.slice(0, 300)) {
+  for (const h of sorted) {
     const li = document.createElement('li');
     const pic = document.createElement('div');
     pic.className = 'pic';
@@ -142,6 +157,7 @@ async function loadDeleteLog() {
 }
 
 $('#ver').textContent = `version ${chrome.runtime.getManifest().version}`;
+$('#hSort').addEventListener('change', renderHistory);
 $('#hSearch').addEventListener('input', renderHistory);
 // Highlight the section in view in the side menu.
 const navLinks = [...document.querySelectorAll('.side nav a')];

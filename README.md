@@ -1,22 +1,25 @@
 # Pluck – Instagram Reels & Twitter Video Downloader
 
-**Pluck is a free Chrome extension that downloads Instagram reels, stories, highlights and posts, and Twitter/X videos and GIFs, in the original HD quality with one click.** It also works on Threads and LinkedIn. No sign-up, no watermark, no data collected: everything runs in your browser.
+**Pluck is a free Chrome extension that downloads Instagram reels, stories, highlights and posts, and Twitter/X videos and GIFs, in the original HD quality with one click.** It also works on Threads, LinkedIn and Reddit. No sign-up, no watermark, no data collected: everything runs in your browser.
 
 [Website & FAQ](https://wenayy.github.io/Pluck/) · [Privacy](https://wenayy.github.io/Pluck/privacy.html) · [☕ Buy me a coffee](https://buymeacoffee.com/wenayy)
 
 ![Pluck downloading an Instagram reel in one click](docs/img/screenshot-1.png)
 
-## [Version 1.6.1](https://github.com/wenayy/Pluck/releases/tag/v1.6.1)
+## [Pluck 1.7.1](https://github.com/wenayy/Pluck/releases/tag/v1.7.1)
 
-The smaller toolbar leaves more of the video visible. Pluck reconnects to open tabs after updates, follows reused video players as you scroll and remembers queued downloads while the background worker sleeps.
+[Download the Chrome ZIP](https://github.com/wenayy/Pluck/releases/download/v1.7.1/Pluck-1.7.1.zip) · [Installation instructions](#install-developer-mode)
 
-[Download the Chrome ZIP](https://github.com/wenayy/Pluck/releases/download/v1.6.1/Pluck-1.6.1.zip) · [Installation instructions](#install-developer-mode)
+- Save Reddit photos, galleries and direct MP4s. A video can be silent when Reddit serves its audio separately.
+- Open Pluck to rank loaded media by date, views, likes, comments or matching file count. Reddit uses score and comments. Missing counts appear last. The website controls which numbers it provides.
+- Browse the results in pages of 40. **Save page** saves the displayed page. **Bulk download** lets you preview a larger selection, filter it by date or type, and choose how many top posts to keep.
+- In **Settings & history**, search your downloads and sort by date, size, file name, site or author.
 
 ## Features
 
 - **Instagram downloader:** reels, posts, carousels (one item or all), stories and highlights in full quality.
 - **Twitter / X video downloader:** videos and GIFs as MP4 at the highest bitrate, photos at original size. No X Premium needed.
-- **Threads and LinkedIn:** videos and images.
+- **Threads, LinkedIn and Reddit:** videos and images.
 - **Video speed control:** − / + buttons on videos, 0.25× to 3×.
 - **Bulk download:** a whole profile, all stories or highlights, sorted by most viewed or most liked.
 - **Bulk delete (your own account):** X posts, replies, reposts and likes; Instagram posts, reels and stories. Preview first, keep pinned posts, stop any time.
@@ -44,7 +47,7 @@ The smaller toolbar leaves more of the video visible. Pluck reconnects to open t
 > **pluck** (verb): to pull something off quickly, like picking a fruit.
 > Hover a photo or video, click once, and it is saved.
 
-Pluck is a Chrome extension (Manifest V3) for **Instagram, Threads, X and LinkedIn**:
+Pluck is a Chrome extension (Manifest V3) for **Instagram, Threads, X, LinkedIn and Reddit**:
 
 - **One click:** posts, reels, carousels, stories, highlights, tweets, GIFs, LinkedIn videos and images
 - **Best quality:** the largest image (X photos at `name=orig`) and the highest-bitrate MP4

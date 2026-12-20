@@ -101,6 +101,7 @@
     try {
       const u = new URL(url, 'https://x.invalid');
       const parts = u.pathname.split('/').filter(Boolean);
+      if (u.hostname === 'v.redd.it' && parts.length > 1) return `reddit:${parts[0]}`;
       // Drop the extension: X serves the same photo as "ID.jpg" and "ID?format=jpg".
       return (parts[parts.length - 1] || '').toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '');
     } catch (_) {
@@ -194,17 +195,55 @@
       id: String(fields.id),
       author: fields.author || '',
       caption: (fields.caption || '').slice(0, 300),
-      takenAt: fields.takenAt || null,
+      takenAt: metricValue(fields.takenAt),
       items,
       aliases: (fields.aliases || []).filter(Boolean).map(String),
       source: fields.source || 'unknown',
       repost: !!fields.repost,
       reply: !!fields.reply,
       repostedBy: fields.repostedBy || '',
-      views: fields.views == null ? null : fields.views,
-      likes: fields.likes == null ? null : fields.likes,
-      comments: fields.comments == null ? null : fields.comments,
+      views: metricValue(fields.views),
+      likes: metricValue(fields.likes),
+      comments: metricValue(fields.comments),
     };
+  }
+
+  // APIs return both numbers and numeric strings. Empty or hidden counters
+  // must stay unknown, even when sorting from low to high.
+  function metricValue(value) {
+    if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) value = Number(value);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  // The bulk panel and popup have different existing select values.
+  const MEDIA_ORDERS = [
+    ['newest', 'takenAt', 'takenAt', 'Newest first', false],
+    ['oldest', 'oldest', 'takenAt', 'Oldest first', true],
+    ['most-viewed', 'views', 'views', 'Most viewed', false],
+    ['least-viewed', 'leastViews', 'views', 'Least viewed', true],
+    ['most-liked', 'likes', 'likes', 'Most liked', false],
+    ['least-liked', 'leastLikes', 'likes', 'Least liked', true],
+    ['most-commented', 'comments', 'comments', 'Most commented', false],
+    ['least-commented', 'leastComments', 'comments', 'Fewest comments', true],
+    ['most-files', 'mostFiles', 'files', 'Most files', false],
+    ['least-files', 'leastFiles', 'files', 'Fewest files', true],
+  ].map(([key, value, field, label, ascending]) => ({ key, value, field, label, ascending }));
+
+  function mediaOrders(site) {
+    if (site !== 'reddit') return MEDIA_ORDERS;
+    return MEDIA_ORDERS.filter(order => order.field !== 'views').map(order => {
+      if (order.field !== 'likes') return order;
+      return { ...order, label: order.ascending ? 'Lowest score' : 'Highest score' };
+    });
+  }
+
+  // Keep unknown values last for both sort directions.
+  function comparePostMetric(a, b, field, ascending = false) {
+    const left = metricValue(a[field]);
+    const right = metricValue(b[field]);
+    if (left == null) return right == null ? 0 : 1;
+    if (right == null) return -1;
+    return ascending ? left - right : right - left;
   }
 
   /** Short number: 1234 -> 1.2K, 5026384 -> 5M. */
@@ -235,6 +274,9 @@
   /** Expose for Node tests as well. */
   Pluck.util = {
     pageFetch,
+    comparePostMetric,
+    metricValue,
+    mediaOrders,
     parseJsonLoose,
     walk,
     pickLargest,

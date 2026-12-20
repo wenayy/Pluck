@@ -3,8 +3,8 @@
 ## Name (from manifest, 50/75 chars)
 Pluck – Instagram Reels & Twitter Video Downloader
 
-## Summary (from manifest, 128/132 chars)
-Download Instagram reels, stories, posts and Twitter/X videos & GIFs in HD with one click. Plus Threads, LinkedIn and bulk save.
+## Summary (from manifest, 111/132 chars)
+Save photos and videos from Instagram, X, Threads, LinkedIn and Reddit. Sort loaded posts and download in bulk.
 
 ## Category
 Tools  (second choice: Social & Communication)
@@ -17,7 +17,7 @@ English
 Pluck downloads Instagram reels, stories, highlights and posts, and Twitter/X videos and GIFs, in the original HD quality with one click. It also works on Threads and LinkedIn. No sign-up, no watermark, no ads, no data collected.
 
 ★ HOW IT WORKS
-1. Open Instagram or X (Twitter).
+1. Open Instagram, X, Threads, LinkedIn or Reddit.
 2. Hover any reel, story, photo, video or GIF.
 3. Click Download. Done.
 
@@ -34,6 +34,14 @@ Pluck downloads Instagram reels, stories, highlights and posts, and Twitter/X vi
 
 ★ THREADS & LINKEDIN
 • Download videos and images from Threads and LinkedIn posts
+
+★ REDDIT
+• Save photos, galleries and available MP4 videos. Some Reddit videos have separate audio streams and may save without sound.
+• Sort posts by score, comments, date or file count.
+
+★ SORT LOADED MEDIA
+• Choose photos or videos and rank loaded posts by date, likes, views, comments or file count where available.
+• Sort download history by date, file size, file name, site or author.
 
 ★ VIDEO SPEED CONTROL
 • − / + buttons on every video: watch from 0.25× to 3×
@@ -61,7 +69,7 @@ Pluck downloads Instagram reels, stories, highlights and posts, and Twitter/X vi
 Website & FAQ: https://wenayy.github.io/Pluck/
 Support the project: https://buymeacoffee.com/wenayy
 
-Pluck is not affiliated with Instagram, Meta, X, Threads or LinkedIn. Please download only content you have the right to save.
+Pluck is not affiliated with Instagram, Meta, X, Threads, LinkedIn or Reddit. Please download only content you have the right to save.
 
 ## URLs
 - Homepage: https://wenayy.github.io/Pluck/
@@ -69,12 +77,12 @@ Pluck is not affiliated with Instagram, Meta, X, Threads or LinkedIn. Please dow
 - Privacy policy: https://wenayy.github.io/Pluck/privacy.html
 
 ## Privacy practices tab
-- Single purpose: "Download photos and videos from Instagram, X, Threads and LinkedIn, and help users manage (bulk download or delete) their own posts on those sites."
+- Single purpose: "Save and organize media from Instagram, X, Threads, LinkedIn and Reddit, with account cleanup on Instagram and X."
 - downloads: "Saves the photos and videos the user chooses to their computer."
 - storage: "Saves preferences using browser sync, keeps history locally and tracks pending downloads in session storage."
 - contextMenus: "Adds a 'Download with Pluck' item to the right-click menu."
 - scripting: "Pluck checks for and restores its bundled scripts in already-open tabs on supported sites after installation, updates or a lost connection. This restores media detection and controls without requiring a page refresh. No remotely hosted code is executed."
-- Host permissions: "Pluck uses instagram.com, x.com, twitter.com, threads.com, threads.net and linkedin.com to detect media, display download and playback controls, and support user-initiated bulk downloads. On Instagram and X it also supports user-initiated cleanup of the user's own account. Pluck queries cdn.syndication.twimg.com for public X media details when the page lacks them."
+- Host permissions: "Pluck uses instagram.com, x.com, twitter.com, threads.com, threads.net, linkedin.com and reddit.com to detect media, display download and playback controls, and support user-initiated bulk downloads. On Instagram and X it also supports user-initiated cleanup of the user's own account. Pluck queries cdn.syndication.twimg.com for public X media details when the page lacks them."
 - Remote code: No.
 - Data usage: tick nothing. Certify: does not sell data, does not use or transfer data for unrelated purposes, not for creditworthiness.
 

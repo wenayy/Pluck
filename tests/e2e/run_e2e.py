@@ -404,14 +404,18 @@ def button_box(page):
 
 
 def main():
-    shutil.rmtree(Path.home() / 'Downloads' / 'Pluck', ignore_errors=True)
     if not CHROME:
         print('SKIP: no Chrome found')
         return 0
     OUT.mkdir(parents=True, exist_ok=True)
     results = []
     profile = tempfile.mkdtemp(prefix='pluck-e2e-')
-    dl_dir = tempfile.mkdtemp(prefix='pluck-dl-')
+    dl_dir = Path(profile) / 'test-downloads'
+    dl_dir.mkdir()
+    preferences = Path(profile) / 'Default' / 'Preferences'
+    preferences.parent.mkdir()
+    preferences.write_text(json.dumps({'download': {'default_directory': str(dl_dir), 'prompt_for_download': False}}))
+    extension = Path(os.environ.get('PLUCK_TEST_ROOT', ROOT)).resolve()
 
     def check(name, ok, detail=''):
         results.append((name, bool(ok), detail))
@@ -428,8 +432,8 @@ def main():
             viewport={'width': 1200, 'height': 900},
             args=[
                 '--headless=new',
-                f'--disable-extensions-except={ROOT}',
-                f'--load-extension={ROOT}',
+                f'--disable-extensions-except={extension}',
+                f'--load-extension={extension}',
                 f'--host-resolver-rules=MAP * 127.0.0.1:{port}, EXCLUDE localhost',
                 '--ignore-certificate-errors',
                 '--no-proxy-server',
@@ -483,6 +487,8 @@ def main():
             got2 = wait(lambda: (lambda d: d if len(d) >= 3 else None)(downloads(sw)))
             urls = [d['url'] for d in (got2 or [])]
             check('instagram: carousel video saved at highest quality', any(u.endswith('CCC_high.mp4') for u in urls), str(urls))
+        saved = wait(lambda: [d for d in downloads(sw) if d['state'] == 'complete' and 'CCC_high.mp4' in d['url']])
+        check('instagram: saved video matches the served file', saved and Path(saved[0]['filename']).is_relative_to(dl_dir) and Path(saved[0]['filename']).read_bytes() == MP4)
         check('instagram: no page errors', not errors, '; '.join(errors))
 
         # Open post over the grid: media behind the window must not get a button.
@@ -570,7 +576,7 @@ def main():
         label = page3.evaluate(f"() => {U}.querySelector('.rate').textContent")
         check('speed: − 1× + shows on videos and + speeds up', shown and rate == 1.5 and label == '1.5×', f'{shown} {rate} {label}')
         h = page3.evaluate(f"() => {U}.querySelector('.group').getBoundingClientRect().height")
-        check('download button is compact (28px)', h <= 30, str(h))
+        check('download button is compact (26px)', h == 26, str(h))
         page3.screenshot(path=str(OUT / 'speed.png'), clip={'x': box['x'] + 250, 'y': box['y'], 'width': 260, 'height': 70})
         page3.evaluate(f"() => {U}.querySelector('.rate').click()")
         check('speed: tapping the number resets to 1×', page3.evaluate("document.querySelector('#vid').playbackRate") == 1)

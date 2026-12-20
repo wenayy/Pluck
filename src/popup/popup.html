@@ -24,7 +24,7 @@
     </header>
 
     <div class="grant" id="grant" hidden>
-      <p>Pluck needs access to Instagram, X, Threads and LinkedIn to show its download button.</p>
+      <p>Pluck needs access to Instagram, X, Threads LinkedIn and Reddit to show its download button.</p>
       <button id="grantBtn">Allow access</button>
     </div>
     <main>
@@ -65,13 +65,23 @@
         </div>
 
         <div class="section-head">
-          <h2>On this page</h2>
+          <h2>Loaded media</h2>
           <button id="saveAll" class="link" type="button" hidden>Save all</button>
         </div>
+        <div class="feed-filters">
+          <label>Sort <select id="feedSort"></select></label>
+          <label>Media <select id="mediaFilter"><option value="all">All types</option><option value="video">Videos</option><option value="image">Photos</option></select></label>
+        </div>
+        <nav id="pages" aria-label="Loaded posts" hidden>
+          <button type="button" class="link" id="prev">Previous</button>
+          <span id="position" class="muted" aria-live="polite"></span>
+          <button type="button" class="link" id="next">Next</button>
+        </nav>
+        <p id="feedHint" class="feed-hint muted" role="status" hidden></p>
         <ul id="list" class="list"></ul>
         <div id="none" class="empty" hidden>
-          <p>No photos or videos here yet.</p>
-          <p class="muted">Posts with only text have nothing to download. Scroll to a post with media or hover over a video to save it.</p>
+          <p id="noneTitle">No photos or videos here yet.</p>
+          <p id="noneHelp" class="muted">Posts with only text have nothing to download. Scroll to a post with media or hover over a video to save it.</p>
         </div>
       </section>
 
@@ -82,6 +92,7 @@
           <a class="site" href="https://x.com/" target="_blank" rel="noopener"><span class="logo x">X</span>X</a>
           <a class="site" href="https://www.threads.com/" target="_blank" rel="noopener"><span class="logo th">@</span>Threads</a>
           <a class="site" href="https://www.linkedin.com/feed/" target="_blank" rel="noopener"><span class="logo li">in</span>LinkedIn</a>
+          <a class="site" href="https://www.reddit.com/" target="_blank" rel="noopener"><span class="logo reddit">r/</span>Reddit</a>
         </div>
         <div id="reconnect" class="notice" hidden>
           <strong>Pluck couldn’t connect to this tab</strong>
@@ -106,6 +117,7 @@
     </footer>
     <div class="report"><a href="#" id="reportBug">🐞 Report a bug</a></div>
     <script src="support.js"></script>
+    <script src="../shared/util.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -56,6 +56,7 @@
               <label><input type="checkbox" data-site="threads" /><span><i class="mark th">@</i>Threads</span></label>
               <label><input type="checkbox" data-site="x" /><span><i class="mark x">X</i>X</span></label>
               <label><input type="checkbox" data-site="linkedin" /><span><i class="mark li">in</i>LinkedIn</span></label>
+              <label><input type="checkbox" data-site="reddit" /><span><i class="mark">r/</i>Reddit</span></label>
             </div>
           </div>
           <div class="setting">
@@ -78,6 +79,15 @@
             <h2>Downloads</h2>
             <div class="row">
               <input type="search" id="hSearch" placeholder="Search name or site" aria-label="Search downloads" />
+              <select id="hSort" aria-label="Sort downloads">
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="largest">Largest first</option>
+                <option value="smallest">Smallest first</option>
+                <option value="filename">File name</option>
+                <option value="site">Site</option>
+                <option value="author">Author</option>
+              </select>
               <button class="btn" id="clearHistory" type="button">Clear list</button>
             </div>
           </div>

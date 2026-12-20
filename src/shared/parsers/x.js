@@ -75,7 +75,7 @@
     const legacy = t.legacy || {};
     const details = t.details || {};
     const counts = t.counts || {};
-    const num = (a, b) => (a != null ? a : b != null ? b : null);
+    const num = (a, b) => U.metricValue(a) ?? U.metricValue(b);
     const date = legacy.created_at ? Date.parse(legacy.created_at) : details.created_at_ms ? Number(details.created_at_ms) : null;
     const media =
       (legacy.extended_entities && legacy.extended_entities.media) ||
@@ -90,7 +90,7 @@
       reply: !!(legacy.in_reply_to_status_id_str || t.reply_to_results || t.reply_to_user_results),
       likes: num(legacy.favorite_count, counts.favorite_count),
       comments: num(legacy.reply_count, counts.reply_count),
-      views: t.views && t.views.count != null ? Number(t.views.count) : null,
+      views: U.metricValue(t.views?.count),
       repost: (legacy.retweeted_status_result || t.retweeted_status_result || {}).result || null,
       media,
     };

@@ -28,7 +28,7 @@
   const ui = Pluck.ui;
   const store = Pluck.store;
 
-  const adapter = ['instagram', 'threads', 'x', 'linkedin'].map((k) => Pluck.sites[k]).find((a) => a && a.matches(location.hostname));
+  const adapter = ['instagram', 'threads', 'x', 'linkedin', 'reddit'].map((k) => Pluck.sites[k]).find((a) => a && a.matches(location.hostname));
   if (!adapter) return;
 
   let settings = { enabled: true, showButton: true, sites: {} };
@@ -144,6 +144,7 @@
 
   const scanned = new WeakSet();
   function scanEmbeddedJson() {
+    if (adapter.scanPage) return;
     const markers = adapter.name === 'x' ? Pluck.x.MARKERS : adapter.name === 'linkedin' ? Pluck.linkedin.MARKERS : Pluck.meta.MARKERS;
     const nodes = document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"], code[id^="bpr-guid"], code[id^="datalet"]');
     for (const s of nodes) {
@@ -208,11 +209,13 @@
     }
     // 1) The exact file under the pointer, from data we already captured.
     const hit = keyUrl && store.findByUrl(keyUrl);
-    if (hit) return { post: hit.post, index: hit.index, how: 'match' };
+    if (hit && (ctx.site !== 'reddit' || hit.post.id === ctx.id)) return { post: hit.post, index: hit.index, how: 'match' };
     // 2) The post id from the page structure.
     let post = (adapter.lookup && adapter.lookup(ctx)) || store.get(ctx.site, ctx.id);
     let how = 'cache';
     // 3) Ask the site directly (never while only hovering).
+    if (post && ctx.site === 'reddit' && el?.tagName === 'VIDEO' &&
+        !post.items.some(item => item.type === 'video')) post = null;
     if (!post && opts.offline) return null;
     if (!post) {
       post = await adapter.fallback(ctx);
@@ -329,16 +332,20 @@
       return;
     }
     ui.hideMenu();
-    current = { ctx, el, source, poster: el.poster, page: location.href, label: '' };
+    // Process a small pending response now so the toolbar has its final width
+    // on the first frame. Large responses still run during idle time.
+    if (queue.length && queueBytes <= 256 * 1024) flushQueue(null);
+    if (adapter.scanPage) {
+      const rendered = adapter.domPost(ctx);
+      if (rendered) store.add(rendered);
+    }
+    const asset = adapter.keyFor ? adapter.keyFor(el) : el.src;
+    const post = store.get(ctx.site, ctx.id) || store.findByUrl(asset)?.post;
+    const label = post?.items.length > 1 ? String(post.items.length) : '';
+    current = { ctx, el, source, poster: el.poster, page: location.href, label };
     pending = null;
     ui.setState('idle');
-    ui.showAt(el.getBoundingClientRect(), '', el.tagName === 'VIDEO' ? el : null);
-    // Show the number of files early when the data is already here.
-    const p = store.findByUrl(adapter.keyFor ? adapter.keyFor(el) : el.src) || { post: store.get(ctx.site, ctx.id) };
-    if (p && p.post && p.post.items.length > 1) {
-      current.label = String(p.post.items.length);
-      ui.setLabel(current.label);
-    }
+    ui.showAt(el.getBoundingClientRect(), label, el.tagName === 'VIDEO' ? el : null);
     // Resolve in the background after a short hover, so the click is instant.
     const mine = current;
     setTimeout(() => {
@@ -347,7 +354,7 @@
         .then((r) => {
           if (current !== mine || !r) return;
           if (!pending) pending = Promise.resolve(r);
-          if (r.post.items.length > 1 && r.index == null) {
+          if (r.post.items.length > 1) {
             mine.label = String(r.post.items.length);
             ui.setLabel(mine.label);
           }
@@ -355,6 +362,17 @@
         .catch(() => {});
     }, 180);
   }
+
+  // Responses can arrive after the initial hover, even with a stationary pointer.
+  store.onAdd(post => {
+    if (!current || retired || !current.el.isConnected || !ui.isVisible()) return;
+    if (store.get(current.ctx.site, current.ctx.id) !== post) return;
+    const label = post.items.length > 1 ? String(post.items.length) : '';
+    if (label === current.label) return;
+    current.label = label;
+    pending = null;
+    scheduleUpdate();
+  });
 
   async function getResolved() {
     if (!current) return null;
@@ -557,11 +575,25 @@
     if (msg.type === 'list') {
       if (queue.length) flushQueue(null);
       scanEmbeddedJson();
-      const posts = store.all().slice(0, 80);
+      adapter.refreshMedia?.();
+      const visible = adapter.scanPage?.();
+      const posts = visible || store.all();
+      // Sort the entire loaded set. The popup needs item types and only
+      // the first thumbnail of each type, never the signed video URLs.
+      const lightweight = posts.map(post => {
+        const seen = new Set();
+        const items = post.items.map(({ type, thumb, url }) => {
+          if (seen.has(type)) return { type };
+          seen.add(type);
+          const preview = thumb || (type === 'image' ? url : '');
+          return { type, thumb: preview.length <= 4096 ? preview : '' };
+        });
+        return { ...post, items };
+      });
       const page = adapter.pageContext();
       const target = Pluck.bulk.collect.detect(adapter.name);
-      const loaded = store.countLoaded(adapter.name, target.kind === 'profile' ? target.user : '');
-      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts, loaded, target: { kind: target.kind, label: target.label }, canDelete: ['x', 'instagram'].includes(adapter.name) });
+      const loaded = visible?.length ?? store.countLoaded(adapter.name, target.kind === 'profile' ? target.user : '');
+      reply({ ok: true, site: adapter.name, label: adapter.label, page, stats, posts: lightweight, loaded, target: { kind: target.kind, label: target.label }, canDelete: ['x', 'instagram'].includes(adapter.name) });
       return false;
     }
     if (msg.type === 'download-current' || msg.type === 'download-context') {
@@ -583,6 +615,8 @@
       return true;
     }
     if (msg.type === 'open-panel') {
+      if (queue.length) flushQueue(null);
+      scanEmbeddedJson();
       Pluck.panel.open(adapter.name, msg.mode);
       reply({ ok: true });
       return false;

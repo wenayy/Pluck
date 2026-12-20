@@ -93,3 +93,35 @@ test('delete safety helpers', () => {
   assert.ok(R.SPEEDS.instagram.normal.gap[0] >= 1000, 'even Fast Instagram pace is never instant');
 });
 
+
+test('rank the whole selection before taking the limit, including late arrivals and ties', () => {
+  const posts = Array.from({ length: 350 }, (_, id) => ({
+    id, views: id < 348 ? null : '2500', items: [{ type: 'video' }],
+  }));
+  const top = bulk.collect.select(posts, { sort: 'most-viewed', limit: 2 });
+  assert.deepEqual(top.map(x => x.post.id), [348, 349]);
+  assert.equal(posts[0].id, 0);
+});
+
+test('file count uses only matching items and preserves the original carousel indices', () => {
+  const posts = [
+    { id: 'a', items: ['video', 'image', 'image', 'image'].map(type => ({ type })) },
+    { id: 'b', items: ['image', 'video', 'video'].map(type => ({ type })) },
+  ];
+  const [first] = bulk.collect.select(posts, { photos: false, sort: 'most-files', limit: 1 });
+  assert.equal(first.post.id, 'b');
+  assert.deepEqual(first.indices, [1, 2]);
+});
+
+test('date filters include both edges of a local calendar day and exclude unknown dates', () => {
+  const posts = [null, new Date(2026, 2, 8).getTime(), new Date(2026, 2, 8, 23, 59, 59, 999).getTime(),
+    new Date(2026, 2, 9).getTime()].map((takenAt, id) => ({ takenAt, id, items: [{ type: 'image' }] }));
+  const day = bulk.collect.select(posts, { sort: 'oldest', from: '2026-03-08', to: '2026-03-08' });
+  assert.deepEqual(day.map(x => x.post.id), [1, 2]);
+});
+
+test('fewest comments ranks zero before positive values and unavailable counters last', () => {
+  const posts = ['hidden', '10', '', 0, null, 3].map((comments, id) => ({ id, comments, items: [{ type: 'image' }] }));
+  const sorted = bulk.collect.select(posts, { sort: 'least-commented' });
+  assert.deepEqual(sorted.map(x => x.post.id), [3, 5, 1, 0, 2, 4]);
+});

@@ -78,6 +78,9 @@
     try {
       const u = new URL(url);
       if (u.protocol !== 'https:') return false;
+      if (/^(i|preview|v)\.redd\.it$/.test(u.hostname)) {
+        return u.hostname !== 'v.redd.it' || /\.mp4$/i.test(u.pathname);
+      }
       return /(^|\.)(cdninstagram\.com|fbcdn\.net|twimg\.com|licdn\.com|threads\.(com|net)|instagram\.com)$/.test(u.hostname);
     } catch (_) {
       return false;

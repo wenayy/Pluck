@@ -113,7 +113,10 @@
     const id = code || pk;
     if (!id) return null;
     const num = (...v) => {
-      for (const x of v) if (typeof x === 'number' && x >= 0) return x;
+      for (const x of v) {
+        const value = U.metricValue(x);
+        if (value != null && value >= 0) return value;
+      }
       return null;
     };
     return U.makePost({

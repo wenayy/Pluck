@@ -11,6 +11,7 @@
 
   const Pluck = (root.Pluck = root.Pluck || {});
   const A = Pluck.auto;
+  const U = Pluck.util;
   const store = Pluck.store;
 
   const IG_RESERVED = new Set(['explore', 'reels', 'direct', 'accounts', 'stories', 'p', 'reel', 'tv', 'about', 'legal', 'developer', 'emails', 'challenge', 'web', 'ar']);
@@ -18,6 +19,10 @@
 
   /** What can be bulk-downloaded on the current page? */
   function detect(site, path = location.pathname) {
+    if (site === 'reddit') {
+      const locationName = path.match(/^\/(r|user)\/([\w-]+)/);
+      return { site, kind: 'feed', label: locationName ? locationName[0].slice(1) : 'Reddit feed' };
+    }
     if (site === 'instagram') {
       let m = path.match(/^\/stories\/highlights\/(\d+)/);
       if (m) return { site, kind: 'highlight', id: `highlight:${m[1]}`, label: 'Highlights' };
@@ -41,26 +46,26 @@
     return { site, kind: 'none', label: '' };
   }
 
-  const SORTS = {
-    newest: (a, b) => (b.takenAt || 0) - (a.takenAt || 0),
-    oldest: (a, b) => (a.takenAt || Infinity) - (b.takenAt || Infinity),
-    'most-viewed': (a, b) => (b.views ?? -1) - (a.views ?? -1),
-    'least-viewed': (a, b) => (a.views ?? Infinity) - (b.views ?? Infinity),
-    'most-liked': (a, b) => (b.likes ?? -1) - (a.likes ?? -1),
-    'least-liked': (a, b) => (a.likes ?? Infinity) - (b.likes ?? Infinity),
-    'most-commented': (a, b) => (b.comments ?? -1) - (a.comments ?? -1),
-  };
+  const SORTS = Object.fromEntries(U.mediaOrders().map(({ key, field, ascending }) => [
+    key, (a, b) => U.comparePostMetric(a, b, field, ascending),
+  ]));
+
+  function localDay(value, nextDay = false) {
+    if (!value) return null;
+    const date = new Date(value + 'T00:00:00');
+    if (nextDay) date.setDate(date.getDate() + 1);
+    return date.getTime();
+  }
 
   /** Apply the user's filters (and sort) to a list of posts; returns [{ post, indices }]. */
   function select(posts, f) {
     const out = [];
-    if (f.sort && SORTS[f.sort]) posts = posts.slice().sort(SORTS[f.sort]);
-    const from = f.from ? Date.parse(f.from) : null;
-    const to = f.to ? Date.parse(f.to) + 86399999 : null;
+    const from = localDay(f.from);
+    const until = localDay(f.to, true);
     for (const post of posts) {
-      if (from && post.takenAt && post.takenAt < from) continue;
-      if (to && post.takenAt && post.takenAt > to) continue;
-      if ((from || to) && !post.takenAt) continue;
+      if ((from != null || until != null) && post.takenAt == null) continue;
+      if (from != null && post.takenAt < from) continue;
+      if (until != null && post.takenAt >= until) continue;
       if (f.noReplies && post.reply) continue;
       const indices = [];
       post.items.forEach((it, i) => {
@@ -69,15 +74,26 @@
         indices.push(i);
       });
       if (indices.length) out.push({ post, indices });
-      if (f.limit && out.length >= f.limit) break;
     }
-    return out;
+    // Count only files that passed the media filter before applying Top N.
+    if (f.sort === 'most-files' || f.sort === 'least-files') {
+      const direction = f.sort === 'most-files' ? -1 : 1;
+      out.sort((a, b) => direction * (a.indices.length - b.indices.length));
+    } else if (Object.hasOwn(SORTS, f.sort)) {
+      out.sort((a, b) => SORTS[f.sort](a.post, b.post));
+    }
+    return f.limit > 0 ? out.slice(0, f.limit) : out;
   }
 
   const lc = (s) => String(s || '').toLowerCase();
 
   /** Posts in the store that belong to the target. */
   function matching(target, f) {
+    if (target.kind === 'feed') {
+      const adapter = Pluck.sites?.[target.site];
+      adapter?.refreshMedia?.();
+      return adapter?.scanPage?.() || store.all().filter(post => post.site === target.site);
+    }
     if (target.kind === 'profile') {
       const u = lc(target.user);
       return store.all().filter((p) => p.site === target.site && (lc(p.author) === u || (f.reposts && lc(p.repostedBy) === u)));
@@ -144,7 +160,8 @@
       await A.autoScroll({
         signal,
         count: () => matching(target, f).length,
-        isDone: () => f.limit && select(matching(target, f), f).length >= f.limit,
+        // A later page can still contain a better match for a ranked selection.
+        isDone: () => !f.sort && f.limit && select(matching(target, f), f).length >= f.limit,
         onStep: report,
         idleRounds: 6,
       });
